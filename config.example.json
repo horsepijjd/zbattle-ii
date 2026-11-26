@@ -1,0 +1,11 @@
+{
+  "netplay_host": "0.0.0.0",
+  "netplay_port": 7846,
+  "web": true,
+  "api": true,
+  "enhanced": true,
+  "classic": true,
+  "tcp": true,
+  "udp": true,
+  "automatic": true
+}

@@ -1,0 +1,170 @@
+"""Automatic endpoint verification, JSON API, native TCP and reliable UDP directory."""
+import argparse
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from urllib.request import urlopen, Request
+from urllib.error import HTTPError
+from contextlib import ExitStack
+
+base=Path(__file__).resolve().parent
+server_dir=base.parent/"zlinker-rs"
+def until(s,marker):
+    data=bytearray()
+    while marker not in data:
+        chunk=s.recv(4096)
+        if not chunk: raise AssertionError("connection closed before "+repr(marker))
+        data.extend(chunk)
+    return bytes(data)
+
+def fixture_publisher(url):
+    nonce, proof = b"b"*32, b"c"*32
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1",0))
+        listener.listen(1)
+        listener.settimeout(3)
+        port=listener.getsockname()[1]
+
+        def answer():
+            peer,_=listener.accept()
+            with peer, peer.makefile("rb") as input_stream:
+                peer.settimeout(2)
+                if input_stream.readline()==b"ZB2?"+nonce+b"\n":
+                    peer.sendall(proof)
+
+        challenge=threading.Thread(target=answer)
+        challenge.start()
+        try:
+            header=b"AUTO\t%d\tLOCAL SNES\t%s\t%s\n3\n" % (port,nonce,proof)
+            games=b"".join(b"%d\t1\t5\t138n\tANY\tGAME %d\tVERSION 1.38n\n" % (i,i) for i in range(3))
+            with urlopen(Request(url+"/heartbeat",data=header+games),timeout=5) as response:
+                assert response.status==204
+        finally:
+            challenge.join()
+    return port
+
+
+def run(exe):
+    with tempfile.TemporaryDirectory() as td, ExitStack() as stack:
+        def start(args):
+            p=subprocess.Popen(args,cwd=td,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+            def stop():
+                p.kill();p.wait()
+            stack.callback(stop)
+            return p
+        cfg=Path(td)/"zb.json"
+        cfg.write_text(json.dumps(dict(netplay_port=0)))
+        directory=start([sys.executable,str(base/"zbattle.py"),"--port","0","--config",str(cfg)])
+        url=directory.stdout.readline().decode().split()[-1]
+        master=("127.0.0.1",int(directory.stdout.readline().split()[-1]))
+        if exe is None:
+            port=fixture_publisher(url)
+        else:
+            cfg=Path(td)/"server.conf"
+            cfg.write_text("master_url="+url+"/heartbeat\nmaster_name=LOCAL SNES\n")
+            server=start([str(exe.resolve()),"--bind","127.0.0.1:0","--config",str(cfg)])
+            port=int(server.stdout.readline().split(b":")[-1].split()[0])
+            for i in range(3):
+                s=stack.enter_context(socket.create_connection(("127.0.0.1",port),3))
+                s.sendall(b"ID\xde138n\x01FPLAYER"+str(i).encode()+b"\0\2>/CREATE GAME "+str(i).encode()+b"\0")
+                until(s,b"CREATED #")
+        deadline=time.monotonic()+15
+        while time.monotonic()<deadline:
+            report=json.load(urlopen(url+"/api/v1",timeout=3))
+            if len(report["games"])==3: break
+            time.sleep(.1)
+        assert len(report["servers"])==1 and len(report["games"])==3,report
+        assert report["servers"]==json.load(urlopen(url+"/api/v1/servers"))
+        assert report["games"]==json.load(urlopen(url+"/api/v1/games"))
+        endpoint="127.0.0.1:"+str(port)
+        assert report["games"][2]["url"]=="zsnes://"+endpoint+"/game/2"
+        # An unrelated service cannot prove the publisher's claim.
+        try:
+            urlopen(Request(url+"/heartbeat",data=("AUTO\t{}\tIMPOSTOR\t{}\t{}\n0\n".format(port,"a"*32,"0"*32)).encode()))
+            raise AssertionError("unverified endpoint accepted")
+        except HTTPError as e: assert e.code==403
+        with socket.create_connection(master,3) as c:
+            c.sendall(b"ID\xde136 \x01\x01")
+            assert b"LOCAL SNES" in until(c,b"END. R TO REFRESH\0")
+            c.sendall(b"\2BOB>WAITING\0")
+            page=until(c,b"MORE: SPACE THEN ENTER\0")
+            assert b"GAME 0" in page and b"GAME 2" not in page and b"\r\n"*12 in page
+            c.sendall(b"\2BOB>\0")
+            assert b"GAME 2" in until(c,b"END. R TO REFRESH\0")
+            c.sendall(b"\2BOB>R\0")
+            assert b"GAME 0" in until(c,b"MORE: SPACE THEN ENTER\0")
+            c.sendall(b"\2BOB>SERVERS\0")
+            assert b"LOCAL SNES" in until(c,b"END. R TO REFRESH\0")
+        with socket.create_connection(master,3) as c:
+            c.sendall(b"ID\xde138n\x01F")
+            assert b"BZBATTLE\0" in until(c,b"\x38E\0")
+            c.sendall(b"\2>DETAIL 0\0")
+            server_details=until(c,b"\x38d\0")
+            assert all(field in server_details for field in (b":SERVER LOCAL SNES\0",b":ADDRESS "+endpoint.encode()+b"\0",b":USERS 3\0",b":WAITING GAMES 3\0"))
+            c.sendall(b"\2>WAITING\0");assert b"GAME 2" in until(c,b"\x38E\0")
+            c.sendall(b"\2>DETAIL 2\0")
+            game_details=until(c,b"\x38d\0")
+            assert all(field in game_details for field in (b":SERVER LOCAL SNES\0",b":USERS 3\0",b":WAITING GAMES 3\0",b":GAME #2 GAME 2\0",b":VERSION 1.38n\0"))
+            c.sendall(b"\2>/PICK 2\0")
+            assert report["games"][2]["url"].encode() in until(c,b"\0")
+        def exchange(c,seq,payload,marker):
+            c.send(bytes([1,seq])+payload)
+            out=bytearray()
+            while marker not in out:
+                dat=c.recv(2048)
+                if dat[0]==1:
+                    c.send(bytes([2,dat[1]]));out.extend(dat[2:])
+            return out
+        with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as c:
+            c.connect(master);c.settimeout(3)
+            exchange(c,0,b"\1N",b"\1")
+            assert b"LOCAL SNES" in exchange(c,1,b"ID\xde138n\x01F",b"\x38E\0")
+            assert b"GAME 2" in exchange(c,2,b"\2>WAITING\0",b"\x38E\0")
+            c.send(b"\x18N")
+        with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as c:
+            c.connect(master);c.settimeout(3)
+            exchange(c,0,b"\1N",b"\1")
+            assert b"LOCAL SNES" in exchange(c,1,b"ID\xde136 \x01\x01",b"END. R TO REFRESH\0")
+            assert b"GAME 0" in exchange(c,2,b"\2BOB>WAITING\0",b"MORE: SPACE THEN ENTER\0")
+            assert b"GAME 2" in exchange(c,3,b"\2BOB> \0",b"END. R TO REFRESH\0")
+            c.send(b"\x18N")
+        restricted=Path(td)/"restricted.json"
+        restricted.write_text(json.dumps(dict(netplay_port=0, web=False, api=False,
+                                              enhanced=False, udp=False, automatic=False)))
+        tcp_only=start([sys.executable,str(base/"zbattle.py"),"--port","0","--config",str(restricted)])
+        restricted_url=tcp_only.stdout.readline().decode().split()[-1]
+        restricted_port=int(tcp_only.stdout.readline().split()[-1])
+        for path in ("/","/api/v1"):
+            try:
+                urlopen(restricted_url+path,timeout=3)
+                raise AssertionError("disabled HTTP interface accepted")
+            except HTTPError as error:
+                assert error.code==404
+        with socket.create_connection(("127.0.0.1",restricted_port),3) as c:
+            c.sendall(b"ID\xde138n\x01F")
+            assert until(c,b"\0")==b"!DIRECTORY MODE DISABLED\0"
+        with socket.create_connection(("127.0.0.1",restricted_port),3) as c:
+            c.sendall(b"ID\xde136 \x01\x01")
+            assert b"NONE ONLINE" in until(c,b"END. R TO REFRESH\0")
+        with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as c:
+            c.sendto(b"\1\0\1N",("127.0.0.1",restricted_port))
+            c.settimeout(.3)
+            try:
+                c.recv(256)
+                raise AssertionError("disabled UDP listener responded")
+            except (socket.timeout, ConnectionResetError):
+                pass
+
+        print("Verified automatic registration, failed proof, JSON, classic and enhanced TCP/UDP browsing, and disabled modes.")
+if __name__=="__main__":
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--server",type=Path,default=server_dir/("zlinker-rs.exe" if os.name=="nt" else "target/release/zlinker-rs"))
+    parser.add_argument("--standalone",action="store_true",help="use a local fixture publisher")
+    args=parser.parse_args()
+    run(None if args.standalone else args.server)
