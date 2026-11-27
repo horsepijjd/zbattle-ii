@@ -8,17 +8,24 @@
   "tcp": true,
   "udp": true,
   "automatic": true,
+  "web_pages": {
+    "servers": true,
+    "games": true,
+    "both": true,
+    "default": "both"
+  },
   "web_text": {
     "title": "ZBattle II",
     "heading": "ZBattle II",
     "nav_servers": "Servers",
     "nav_games": "Waiting games",
+    "nav_both": "Overview",
     "servers_heading": "Online servers",
     "games_heading": "Waiting games",
     "server": "Server",
     "endpoint": "Endpoint",
     "users": "Users",
-    "waiting": "Waiting games",
+    "total_games": "Total games",
     "game": "Game",
     "players": "Players",
     "version": "Version",
@@ -38,6 +45,8 @@
     "empty": "NONE ONLINE",
     "more": "MORE: SPACE THEN ENTER",
     "end": "END. R TO REFRESH",
-    "disabled": "DIRECTORY MODE DISABLED"
+    "disabled": "DIRECTORY MODE DISABLED",
+    "users": "USERS",
+    "total_games": "GAMES"
   }
 }

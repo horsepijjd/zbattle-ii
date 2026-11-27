@@ -4,17 +4,35 @@ from urllib.parse import urlsplit
 
 WEB_TEXT = dict(
     title="ZBattle II", heading="ZBattle II", nav_servers="Servers",
-    nav_games="Waiting games", servers_heading="Online servers",
+    nav_games="Waiting games", nav_both="Overview", servers_heading="Online servers",
     games_heading="Waiting games", server="Server", endpoint="Endpoint",
-    users="Users", waiting="Waiting games", game="Game", players="Players",
+    users="Users", waiting="Waiting games", total_games="Total games", game="Game", players="Players",
     version="Version", transport="Transport", empty_servers="No servers online.",
     empty_games="No games waiting.",
 )
 
+WEB_PATHS = {"both": "/both", "servers": "/servers", "games": "/games"}
+
+
+def page_options(values, web=True):
+    if not isinstance(values, dict) or values.keys()-WEB_PATHS.keys()-{"default"}:
+        raise ValueError("web_pages accepts servers, games, both and default")
+    enabled = {}
+    for name, path in WEB_PATHS.items():
+        setting = values.get(name, True)
+        if type(setting) is not bool:
+            raise ValueError("web_pages."+name+" requires true or false")
+        if setting:
+            enabled[name] = path
+    default = values.get("default", next(iter(enabled), None))
+    if (default is not None and not isinstance(default, str)) or (web and default not in enabled):
+        raise ValueError("web_pages.default must name an enabled view")
+    return enabled, default
+
 CLASSIC_TEXT = dict(
     greeting="ZBATTLE II: SERVERS/WAITING", servers_heading="SERVERS",
     games_heading="WAITING GAMES", empty="NONE ONLINE", more="MORE: SPACE THEN ENTER",
-    end="END. R TO REFRESH", disabled="DIRECTORY MODE DISABLED",
+    end="END. R TO REFRESH", disabled="DIRECTORY MODE DISABLED", users="USERS", total_games="GAMES",
 )
 
 

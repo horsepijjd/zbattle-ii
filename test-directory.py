@@ -57,7 +57,7 @@ def custom_text(start, directory):
     page = urlopen(url, timeout=3).read().decode()
     assert all(fragment in page for fragment in (
         "<title>Community &lt;Directory&gt;</title>", "<h1>Play &amp; Chat</h1>",
-        '<a href="/">Hosts</a>', "<h2>Find a match</h2>", "<p>No hosts yet</p>",
+        '<a href="/servers">Hosts</a>', "<h2>Find a match</h2>", "<p>No hosts yet</p>",
         "<h2>News &lt;today&gt;</h2>", "Café &amp; chat &lt;b&gt;tonight&lt;/b&gt;",
         '<a href="https://example.org/rules?a=1&amp;b=2">Rules &amp; FAQ</a>',
     ))
@@ -91,6 +91,28 @@ def custom_text(start, directory):
         raise AssertionError("accepted URL " + repr(unsafe))
 
 
+def web_views(start, directory):
+    paths = {"servers": "/servers", "games": "/games", "both": "/both"}
+    for enabled, default in (({"servers", "games", "both"}, "games"), ({"servers", "both"}, "servers"),
+                             ({"games"}, "games"), ({"both"}, "both")):
+        config = directory/"views.json"
+        pages = {name: name in enabled for name in paths}
+        config.write_text(json.dumps(dict(web_pages=dict(pages, default=default), classic=False, enhanced=False)))
+        process = start([sys.executable, str(base/"zbattle.py"), "--port", "0", "--config", str(config)])
+        url = process.stdout.readline().decode().split()[-1]
+        for path, view in [("/", default)]+[(path, name) for name, path in paths.items()]:
+            try:
+                page = urlopen(url+path, timeout=3).read().decode()
+            except HTTPError as error:
+                assert view not in enabled and error.code == 404
+                continue
+            assert view in enabled
+            assert ("<h2>Online servers</h2>" in page) == (view in ("both", "servers"))
+            assert ("<h2>Waiting games</h2>" in page) == (view in ("both", "games"))
+            for name, link in paths.items():
+                assert ('href="'+link+'"' in page) == (len(enabled) > 1 and name in enabled)
+
+
 def fixture_publisher(url):
     nonce, proof = b"b"*32, b"c"*32
     with socket.socket() as listener:
@@ -111,7 +133,8 @@ def fixture_publisher(url):
         try:
             header=b"AUTO\t%d\tLOCAL SNES\t%s\t%s\n3\n" % (port,nonce,proof)
             games=b"".join(b"%d\t1\t5\t138n\tANY\tGAME %d\tVERSION 1.38n\n" % (i,i) for i in range(3))
-            with urlopen(Request(url+"/heartbeat",data=header+games),timeout=5) as response:
+            request = Request(url+"/heartbeat", data=header+games, headers={"X-ZBattle-Stats": "24 3"})
+            with urlopen(request,timeout=5) as response:
                 assert response.status==204
         finally:
             challenge.join()
@@ -135,7 +158,7 @@ def run(exe):
             port=fixture_publisher(url)
         else:
             cfg=Path(td)/"server.conf"
-            cfg.write_text("master_url="+url+"/heartbeat\nmaster_name=LOCAL SNES\n")
+            cfg.write_text("master_url="+url+"/heartbeat\nmaster_name=LOCAL SNES\nmax_users=24\n")
             server=start([str(exe.resolve()),"--bind","127.0.0.1:0","--config",str(cfg)])
             port=int(server.stdout.readline().split(b":")[-1].split()[0])
             for i in range(3):
@@ -152,6 +175,12 @@ def run(exe):
         assert report["games"]==json.load(urlopen(url+"/api/v1/games"))
         endpoint="127.0.0.1:"+str(port)
         assert report["games"][2]["url"]=="zsnes://"+endpoint+"/game/2"
+        assert report["servers"][0]["user_limit"] == 24 and report["servers"][0]["total_games"] == 3
+        assert report["servers"][0]["waiting"] == 3 and report["games"][2]["user_limit"] == 24
+        server_page = urlopen(url+"/servers", timeout=3).read().decode()
+        assert "<td>3/24<td>3" in server_page and '<th scope="col">Total games' in server_page
+        games_page = urlopen(url+"/games", timeout=3).read().decode()
+        assert "<td>LOCAL SNES<td>"+endpoint in games_page
         # An unrelated service cannot prove the publisher's claim.
         try:
             urlopen(Request(url+"/heartbeat",data=("AUTO\t{}\tIMPOSTOR\t{}\t{}\n0\n".format(port,"a"*32,"0"*32)).encode()))
@@ -159,7 +188,8 @@ def run(exe):
         except HTTPError as e: assert e.code==403
         with socket.create_connection(master,3) as c:
             c.sendall(b"ID\xde136 \x01\x01")
-            assert b"LOCAL SNES" in until(c,b"END. R TO REFRESH\0")
+            page = until(c,b"END. R TO REFRESH\0")
+            assert b"LOCAL SNES" in page and b"USERS 3/24  GAMES 3\0" in page
             c.sendall(b"\2BOB>WAITING\0")
             page=until(c,b"MORE: SPACE THEN ENTER\0")
             assert b"GAME 0" in page and b"GAME 2" not in page and b"\r\n"*12 in page
@@ -171,14 +201,15 @@ def run(exe):
             assert b"LOCAL SNES" in until(c,b"END. R TO REFRESH\0")
         with socket.create_connection(master,3) as c:
             c.sendall(b"ID\xde138n\x01F")
-            assert b"BZBATTLE\0" in until(c,b"\x38E\0")
+            page = until(c,b"\x38E\0")
+            assert b"BZBATTLE\0" in page and b"\t3\t3\t"+endpoint.encode()+b"\t24/3\0" in page
             c.sendall(b"\2>DETAIL 0\0")
             server_details=until(c,b"\x38d\0")
-            assert all(field in server_details for field in (b":SERVER LOCAL SNES\0",b":ADDRESS "+endpoint.encode()+b"\0",b":USERS 3\0",b":WAITING GAMES 3\0"))
+            assert all(field in server_details for field in (b":SERVER LOCAL SNES\0",b":ADDRESS "+endpoint.encode()+b"\0",b":USERS 3/24\0",b":TOTAL GAMES 3\0"))
             c.sendall(b"\2>WAITING\0");assert b"GAME 2" in until(c,b"\x38E\0")
             c.sendall(b"\2>DETAIL 2\0")
             game_details=until(c,b"\x38d\0")
-            assert all(field in game_details for field in (b":SERVER LOCAL SNES\0",b":USERS 3\0",b":WAITING GAMES 3\0",b":GAME #2 GAME 2\0",b":VERSION 1.38n\0"))
+            assert all(field in game_details for field in (b":SERVER LOCAL SNES\0",b":USERS 3/24\0",b":TOTAL GAMES 3\0",b":GAME #2 GAME 2\0",b":VERSION 1.38n\0"))
             c.sendall(b"\2>/PICK 2\0")
             assert report["games"][2]["url"].encode() in until(c,b"\0")
         with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as c:
@@ -222,7 +253,8 @@ def run(exe):
                 pass
 
         custom_text(start, Path(td))
-        print("Verified automatic registration, failed proof, JSON, classic and enhanced TCP/UDP browsing, disabled modes, and custom text and links.")
+        web_views(start, Path(td))
+        print("Verified automatic registration, capacity and totals, JSON, native TCP/UDP, and configurable web views and text.")
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server",type=Path,default=server_dir/("zlinker-rs.exe" if os.name=="nt" else "target/release/zlinker-rs"))

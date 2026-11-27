@@ -2,11 +2,13 @@
 
 Run `python3 zbattle.py --host 0.0.0.0 --port 8080 --config config.example.json` with Python 3.7 or later. HTTP serves the directory and heartbeat endpoint. Native netplay uses port 7846 by default.
 
-`/` shows servers and `/games` shows waiting games. `/api/v1` returns a JSON object containing `servers` and `games`. `/api/v1/servers` and `/api/v1/games` return those arrays individually. A game includes its room ID, name, server, host, port, address, player count, limit, version, transport and launch URL. Room IDs are local to each server. Full, started and password-protected games are excluded.
+`/servers` shows servers, `/games` shows waiting games with their connection addresses, and `/both` shows both lists. `/` opens the configured default view. `/api/v1` returns a JSON object containing `servers` and `games`. `/api/v1/servers` and `/api/v1/games` return those arrays individually. Server records include `users`, `user_limit`, `total_games`, and the number of discoverable `waiting` games. Older publishers can leave the limit and total unknown. Totals count the rooms currently held by the server, including full, started and password-protected rooms. Those rooms are excluded from the waiting games list. A waiting game includes its room ID, name, server, host, port, address, player count, limit, version, transport and launch URL. Room IDs are local to each server.
 
 Open the master address and netplay port in ZSNES. The enhanced browser supports double-click, Enter, **Connect**, **Waiting/Servers**, **Refresh** and **Close**. Stock clients use chat commands `SERVERS`, `WAITING`, `R` and `MORE`. Press Space then Enter for the next page on clients that suppress empty lines. `web`, `api`, `enhanced`, `classic`, `tcp`, `udp` and `automatic` independently enable each interface or registration mode.
 
 ## Customize the directory
+
+Use `web_pages` to enable or disable `servers`, `games` and `both` individually. Set `default` to the enabled view that should open at `/`. All three views are enabled by default, and `/` opens `both`. Disabling a web view removes its navigation link and leaves the JSON and native interfaces available.
 
 Set `web_notice` in the JSON configuration to show an optional area on both web pages. Its `title`, `paragraphs` and `links` can be used independently. Each link has a `label` and a `url`. Use an `https://` or `http://` URL or a path starting with `/`. The title, paragraphs and link labels are plain UTF-8 text.
 

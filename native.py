@@ -9,6 +9,16 @@ def packet(op, text):
     return bytes([op])+text.encode("ascii","replace").replace(b"\0",b"")+b"\0"
 
 
+def occupancy(row):
+    if row["user_limit"] is not None:
+        return "{users}/{user_limit}".format(**row)
+    return str(row["users"])
+
+
+def total_games(row):
+    return str(row["total_games"]) if row["total_games"] is not None else "-"
+
+
 class Session:
     def __init__(self, directory):
         self.directory = directory
@@ -30,7 +40,9 @@ class Session:
             if self.waiting:
                 cols = [r["name"],str(r["players"])+"/"+str(r["limit"]),r["transport"],r["server"],r["version"]]
             else:
-                cols = [r["name"],str(r["users"]),str(r["waiting"]),r["address"],""]
+                # Keep the legacy users and waiting columns for older directory clients.
+                stats = "{user_limit}/{total_games}".format(**r) if r["user_limit"] is not None else ""
+                cols = [r["name"],str(r["users"]),str(r["waiting"]),r["address"],stats]
             out.extend(packet(56,"+"+str(i)+"\t"+"\t".join(col.replace("\t"," ")[:127] for col in cols)))
         return out+packet(56,"E")
 
@@ -47,6 +59,8 @@ class Session:
             out.extend(packet(2,r["address"]))
             if self.waiting:
                 out.extend(packet(2,"#{}  {}/{}  {} {}".format(r["id"],r["players"],r["limit"],r["version"],r["transport"])))
+            else:
+                out.extend(packet(2,"{} {}  {} {}".format(text["users"], occupancy(r), text["total_games"], total_games(r))))
         self.page += 2
         out.extend(packet(2,text["more" if self.page < len(self.rows) else "end"]))
         return out
@@ -98,8 +112,8 @@ class Session:
                     lines=["SERVER "+(row["server"] if self.waiting else row["name"])]
                     if self.waiting:
                         lines.append("GAME #"+str(row["id"])+" "+row["name"])
-                    lines.extend(["ADDRESS "+row["address"], "USERS "+str(row["users"]),
-                                  "WAITING GAMES "+str(row["waiting"])])
+                    lines.extend(["ADDRESS "+row["address"], "USERS "+occupancy(row),
+                                  "TOTAL GAMES "+total_games(row)])
                     if self.waiting:
                         lines.extend(row["details"] or [
                             "PLAYERS {}/{}".format(row["players"],row["limit"]),

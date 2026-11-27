@@ -83,10 +83,12 @@ def run(exe, server, screenshots, transport_filter):
             p,h=client("MASTER"+tag,masterport,udp)
             gui.wait(lambda:gui.matches(h,7,22,"SERVERS"),"server list title")
             gui.wait(lambda:gui.matches(h,12,44,"LOCAL SNES"),"server row")
+            gui.wait(lambda:gui.matches(h,144,44,"1/128") and gui.matches(h,204,44,"1"),
+                     "server user limit and total games columns")
             capture("master-servers-"+transport,h)
             gui.click(h,25,46)
             gui.wait(lambda:gui.matches(h,12,158,"SERVER LOCAL SNES") and
-                     gui.matches(h,12,174,"USERS 1"),"selected server details")
+                     gui.matches(h,12,174,"USERS 1/128") and gui.matches(h,12,182,"TOTAL GAMES 1"),"selected server details")
             capture("master-server-details-"+transport,h)
             gui.click(h,35,206)
             gui.wait(lambda:gui.matches(h,7,22,"WAITING GAMES"),"waiting game list title")
@@ -233,7 +235,7 @@ def run(exe, server, screenshots, transport_filter):
             choose_rom(g)
             gui.wait(lambda:room(h) and room(g) and chat_count(g,"BLOCKED BY ROOM STARTMODE"),
                      "creator-only direct room rejects guest ROM load")
-            capture("p2p-startmode-me-"+transport,g)
+            capture("p2p-startmode-host-"+transport,g)
             guest_cartridge.unlink()
 
             choose_rom(h)
