@@ -7,5 +7,37 @@
   "classic": true,
   "tcp": true,
   "udp": true,
-  "automatic": true
+  "automatic": true,
+  "web_text": {
+    "title": "ZBattle II",
+    "heading": "ZBattle II",
+    "nav_servers": "Servers",
+    "nav_games": "Waiting games",
+    "servers_heading": "Online servers",
+    "games_heading": "Waiting games",
+    "server": "Server",
+    "endpoint": "Endpoint",
+    "users": "Users",
+    "waiting": "Waiting games",
+    "game": "Game",
+    "players": "Players",
+    "version": "Version",
+    "transport": "Transport",
+    "empty_servers": "No servers online.",
+    "empty_games": "No games waiting."
+  },
+  "web_notice": {
+    "title": "How to join",
+    "paragraphs": ["Open a server or game link with ZSNES-N, or connect in Netplay using the server address and port."],
+    "links": [{"label": "View waiting games", "url": "/games"}]
+  },
+  "classic_text": {
+    "greeting": "ZBATTLE II: SERVERS/WAITING",
+    "servers_heading": "SERVERS",
+    "games_heading": "WAITING GAMES",
+    "empty": "NONE ONLINE",
+    "more": "MORE: SPACE THEN ENTER",
+    "end": "END. R TO REFRESH",
+    "disabled": "DIRECTORY MODE DISABLED"
+  }
 }

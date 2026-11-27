@@ -37,17 +37,18 @@ class Session:
     def more(self):
         # Stock ZSNES displays 28 characters per chat row and twelve rows at once.
         out = bytearray()
+        text = self.directory.classic_text
         if not self.page:
-            out.extend(packet(2,"WAITING GAMES" if self.waiting else "SERVERS"))
+            out.extend(packet(2,text["games_heading" if self.waiting else "servers_heading"]))
         if not self.rows:
-            out.extend(packet(2,"NONE ONLINE"))
+            out.extend(packet(2,text["empty"]))
         for r in self.rows[self.page:self.page+2]:
             out.extend(packet(2,r["name"][:28]))
             out.extend(packet(2,r["address"]))
             if self.waiting:
                 out.extend(packet(2,"#{}  {}/{}  {} {}".format(r["id"],r["players"],r["limit"],r["version"],r["transport"])))
         self.page += 2
-        out.extend(packet(2,"MORE: SPACE THEN ENTER" if self.page < len(self.rows) else "END. R TO REFRESH"))
+        out.extend(packet(2,text["more" if self.page < len(self.rows) else "end"]))
         return out
 
     def feed(self, data):
@@ -63,11 +64,11 @@ class Session:
                 raise ValueError("invalid handshake")
             self.enhanced = h[6:7].lower()==b"n"
             if not self.directory.modes["enhanced" if self.enhanced else "classic"]:
-                return b"!DIRECTORY MODE DISABLED\0"
+                return packet(33, self.directory.classic_text["disabled"])
             self.identified = True
             out.extend(h[:8]+(b"BZBATTLE\0" if self.enhanced else b"\1"))
             if not self.enhanced:
-                out.extend(packet(2,"ZBATTLE II: SERVERS/WAITING"))
+                out.extend(packet(2,self.directory.classic_text["greeting"]))
             out.extend(self.listing())
         while self.buf:
             op = self.buf[0]

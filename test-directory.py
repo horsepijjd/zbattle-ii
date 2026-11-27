@@ -12,6 +12,7 @@ import time
 from urllib.request import urlopen, Request
 from urllib.error import HTTPError
 from contextlib import ExitStack
+from presentation import notice_options
 
 base=Path(__file__).resolve().parent
 server_dir=base.parent/"zlinker-rs"
@@ -22,6 +23,73 @@ def until(s,marker):
         if not chunk: raise AssertionError("connection closed before "+repr(marker))
         data.extend(chunk)
     return bytes(data)
+
+
+def exchange(sock, seq, payload, marker):
+    sock.send(bytes([1, seq])+payload)
+    out = bytearray()
+    while marker not in out:
+        data = sock.recv(2048)
+        if data[0] == 1:
+            sock.send(bytes([2, data[1]]))
+            out.extend(data[2:])
+    return out
+
+
+def custom_text(start, directory):
+    config = directory/"custom.json"
+    config.write_text(json.dumps(dict(
+        netplay_port=0,
+        enhanced=False,
+        web_text=dict(title="Community <Directory>", heading="Play & Chat", nav_servers="Hosts",
+                      empty_servers="No hosts yet", games_heading="Find a match", game="Room"),
+        web_notice=dict(title="News <today>", paragraphs=["Café & chat <b>tonight</b>"], links=[
+            dict(label="Rules & FAQ", url="https://example.org/rules?a=1&b=2"),
+            dict(label="All games", url="/games"),
+        ]),
+        classic_text=dict(greeting="WELCOME FRIENDS", servers_heading="ACTIVE HOSTS",
+                          games_heading="OPEN ROOMS", empty="NOTHING AVAILABLE",
+                          more="MORE ROOMS", end="PRESS R TO REFRESH", disabled="INTERFACE DISABLED"),
+    )), encoding="utf-8")
+    process = start([sys.executable, str(base/"zbattle.py"), "--port", "0", "--config", str(config)])
+    url = process.stdout.readline().decode().split()[-1]
+    address = ("127.0.0.1", int(process.stdout.readline().split()[-1]))
+    page = urlopen(url, timeout=3).read().decode()
+    assert all(fragment in page for fragment in (
+        "<title>Community &lt;Directory&gt;</title>", "<h1>Play &amp; Chat</h1>",
+        '<a href="/">Hosts</a>', "<h2>Find a match</h2>", "<p>No hosts yet</p>",
+        "<h2>News &lt;today&gt;</h2>", "Café &amp; chat &lt;b&gt;tonight&lt;/b&gt;",
+        '<a href="https://example.org/rules?a=1&amp;b=2">Rules &amp; FAQ</a>',
+    ))
+    assert "<b>tonight</b>" not in page
+    greeting = b"ID\xde136 \x01\x01"
+    end = b"PRESS R TO REFRESH\0"
+    with socket.create_connection(address, 3) as sock:
+        sock.sendall(greeting)
+        page = until(sock, end)
+        assert all(label in page for label in (b"WELCOME FRIENDS", b"ACTIVE HOSTS", b"NOTHING AVAILABLE"))
+    fixture_publisher(url)
+    page = urlopen(url+"/games", timeout=3).read().decode()
+    assert '<th scope="col">Room' in page and "GAME 2" in page and "No hosts yet" not in page
+    assert len(json.load(urlopen(url+"/api/v1/games", timeout=3))) == 3
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.connect(address)
+        sock.settimeout(3)
+        exchange(sock, 0, b"\1N", b"\1")
+        assert b"ACTIVE HOSTS" in exchange(sock, 1, greeting, end)
+        page = exchange(sock, 2, b"\2>WAITING\0", b"MORE ROOMS\0")
+        assert b"OPEN ROOMS" in page and b"GAME 2" not in page
+        assert b"GAME 2" in exchange(sock, 3, b"\2>MORE\0", end)
+    with socket.create_connection(address, 3) as sock:
+        sock.sendall(b"ID\xde138n\x01F")
+        assert until(sock, b"\0") == b"!INTERFACE DISABLED\0"
+    for unsafe in ("javascript:alert(1)", "//example.org", "/\\example.org", "https:///missing-host"):
+        try:
+            notice_options(dict(links=[dict(label="Unsafe link", url=unsafe)]))
+        except ValueError:
+            continue
+        raise AssertionError("accepted URL " + repr(unsafe))
+
 
 def fixture_publisher(url):
     nonce, proof = b"b"*32, b"c"*32
@@ -113,14 +181,6 @@ def run(exe):
             assert all(field in game_details for field in (b":SERVER LOCAL SNES\0",b":USERS 3\0",b":WAITING GAMES 3\0",b":GAME #2 GAME 2\0",b":VERSION 1.38n\0"))
             c.sendall(b"\2>/PICK 2\0")
             assert report["games"][2]["url"].encode() in until(c,b"\0")
-        def exchange(c,seq,payload,marker):
-            c.send(bytes([1,seq])+payload)
-            out=bytearray()
-            while marker not in out:
-                dat=c.recv(2048)
-                if dat[0]==1:
-                    c.send(bytes([2,dat[1]]));out.extend(dat[2:])
-            return out
         with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as c:
             c.connect(master);c.settimeout(3)
             exchange(c,0,b"\1N",b"\1")
@@ -161,7 +221,8 @@ def run(exe):
             except (socket.timeout, ConnectionResetError):
                 pass
 
-        print("Verified automatic registration, failed proof, JSON, classic and enhanced TCP/UDP browsing, and disabled modes.")
+        custom_text(start, Path(td))
+        print("Verified automatic registration, failed proof, JSON, classic and enhanced TCP/UDP browsing, disabled modes, and custom text and links.")
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server",type=Path,default=server_dir/("zlinker-rs.exe" if os.name=="nt" else "target/release/zlinker-rs"))

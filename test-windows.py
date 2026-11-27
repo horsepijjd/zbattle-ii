@@ -81,7 +81,7 @@ def run(exe, server, screenshots, transport_filter):
             tag="U" if udp else "T"
             transport="udp" if udp else "tcp"
             p,h=client("MASTER"+tag,masterport,udp)
-            gui.wait(lambda:gui.matches(h,7,22,"ZBATTLE II - SERVERS"),"directory title")
+            gui.wait(lambda:gui.matches(h,7,22,"SERVERS"),"server list title")
             gui.wait(lambda:gui.matches(h,12,44,"LOCAL SNES"),"server row")
             capture("master-servers-"+transport,h)
             gui.click(h,25,46)
@@ -89,6 +89,7 @@ def run(exe, server, screenshots, transport_filter):
                      gui.matches(h,12,174,"USERS 1"),"selected server details")
             capture("master-server-details-"+transport,h)
             gui.click(h,35,206)
+            gui.wait(lambda:gui.matches(h,7,22,"WAITING GAMES"),"waiting game list title")
             gui.wait(lambda:gui.matches(h,12,44,"TEST GAME"),"waiting game")
             capture("waiting-games-"+transport,h)
             gui.click(h,25,46)
@@ -146,9 +147,17 @@ def run(exe, server, screenshots, transport_filter):
         capture("admission-transfer-opt-out",h)
         (work/"ROMGUEST"/"cart.sfc").write_bytes(bytes(32768))
         gui.query(owner,b"OWNER",b"/ROM OFF",b"ROM TRANSFER OFF")
+        gui.type_line(h,"LOBBY ONLY MARKER")
+        gui.wait(lambda: any("LOBBY ONLY MARKER" in gui.read_line(gui.screen(h),12,35+8*j,36)
+                             for j in range(5)), "lobby marker before room join")
+        capture("lobby-chat-before-join",h)
         try_join()
-        gui.wait(lambda:any(gui.matches(h,x+6,y+130,"PLAYER SELECT") for x,y in ((5,20),(30,30))),
-                 "admission with a local cartridge and transfer off")
+        gui.wait(lambda: room(h), "admission with a local cartridge and transfer off")
+        for x,y in ((5,20),(30,30)):
+            if gui.matches(h,x+6,y+130,"PLAYER SELECT"):
+                pixels=gui.screen(h)
+                history=" ".join(gui.read_line(pixels,x+8,y+17+8*j,28) for j in range(12))
+                assert "LOBBY ONLY MARKER" not in history and "LOCAL ROM REQUIRED" not in history, history
         capture("admission-local-rom",h)
         p.kill();p.wait()
         owner.sendall(b"\x02OWNER>/L\0")

@@ -11,6 +11,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from presentation import CLASSIC_TEXT, WEB_TEXT, notice_options, text_options
 
 TTL = 65
 
@@ -36,6 +37,9 @@ class Directory(BaseHTTPRequestHandler):
     lock = threading.Lock()
     registry = {}
     modes = dict(web=True, api=True, classic=True, enhanced=True, tcp=True, udp=True, automatic=True)
+    web_text = WEB_TEXT
+    classic_text = CLASSIC_TEXT
+    web_notice = ("", [], [])
     probes = threading.BoundedSemaphore(12)
 
     @classmethod
@@ -150,20 +154,44 @@ class Directory(BaseHTTPRequestHandler):
             return self.respond(404)
         data = self.listing()
         escape = html.escape
+        labels = {key: escape(value) for key, value in self.web_text.items()}
         servers = ['<tr><td><a href="{}">{}</a><td>{}<td>{}<td>{}'.format(
             escape(s["url"]),escape(s["name"]),escape(s["address"]),s["users"],s["waiting"]) for s in data["servers"]]
         waiting = ['<tr><td><a href="{}">{}</a><td>{}<td>{}/{}<td>{}<td>{}'.format(
             escape(g["url"]),escape(g["name"]),escape(g["server"]),g["players"],g["limit"],g["version"],g["transport"]) for g in data["games"]]
         def table(title, headings, rows, empty):
-            cells = "".join("<th>"+h for h in headings)
-            content = "<table><thead><tr>"+cells+"</thead><tbody>"+"".join(rows)+"</tbody></table>" if rows else "<p>"+empty+"</p>"
-            return "<section><h2>"+title+"</h2>"+content+"</section>"
+            if rows:
+                cells = "".join('<th scope="col">'+labels[h] for h in headings)
+                content = "<table><thead><tr>"+cells+"</thead><tbody>"+"".join(rows)+"</tbody></table>"
+            else:
+                content = "<p>"+labels[empty]+"</p>"
+            return "<section><h2>"+labels[title]+"</h2>"+content+"</section>"
+
         body = ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-                '<title>ZBattle II</title><style>body{font:16px Inter,system-ui,sans-serif;background:#111a28;color:#e9eff8;max-width:68rem;margin:4rem auto;padding:0 1rem}h1,h2{font-weight:600}section{margin:2.5rem 0;overflow:auto}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:.65rem;border-bottom:1px solid #37465a}a{color:#86d9ff}nav a{margin-right:1em}</style>'
-                '<h1>ZBattle II</h1><nav><a href="/">Servers</a><a href="/games">Waiting games</a></nav>')
+                '<title>{title}</title>'
+                '<style>'
+                'body{{font:16px Inter,system-ui,sans-serif;background:#111a28;color:#e9eff8;max-width:68rem;margin:4rem auto;padding:0 1rem}}'
+                'h1,h2{{font-weight:600}}section{{margin:2.5rem 0;overflow:auto}}'
+                'table{{width:100%;border-collapse:collapse}}td,th{{text-align:left;padding:.65rem;border-bottom:1px solid #37465a}}'
+                'a{{color:#86d9ff}}nav a{{margin-right:1em}}'
+                '.notice{{background:#1b293b;border:1px solid #37465a;border-radius:.5rem;padding:1rem 1.25rem}}'
+                '.notice h2{{font-size:1.125rem;margin:0}}.notice p{{line-height:1.5}}'
+                '.notice ul{{display:flex;flex-wrap:wrap;gap:.5rem 1.25rem;list-style:none;padding:0}}'
+                '.notice :last-child{{margin-bottom:0}}.notice :first-child{{margin-top:0}}'
+                '</style>'
+                '<h1>{heading}</h1><nav><a href="/">{nav_servers}</a><a href="/games">{nav_games}</a></nav>').format(**labels)
+        title, paragraphs, links = self.web_notice
+        if title or paragraphs or links:
+            body += '<section class="notice">'
+            if title:
+                body += '<h2>'+escape(title)+'</h2>'
+            body += ''.join('<p>'+escape(p)+'</p>' for p in paragraphs)
+            if links:
+                body += '<ul>'+''.join('<li><a href="{}">{}</a></li>'.format(escape(link["url"]), escape(link["label"])) for link in links)+'</ul>'
+            body += '</section>'
         if self.path == "/":
-            body += table("Online servers", ["Server", "Endpoint", "Users", "Waiting games"], servers, "No servers online.")
-        body += table("Waiting games", ["Game", "Server", "Players", "Version", "Transport"], waiting, "No games waiting.")
+            body += table("servers_heading", ["server", "endpoint", "users", "waiting"], servers, "empty_servers")
+        body += table("games_heading", ["game", "server", "players", "version", "transport"], waiting, "empty_games")
         self.respond(200, body.encode(), "text/html; charset=utf-8")
 
 
@@ -174,9 +202,17 @@ def main():
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--config", help="ZBattle II JSON configuration")
     args = parser.parse_args()
-    config = json.loads(Path(args.config).read_text(encoding="utf-8")) if args.config else {}
+    try:
+        config = json.loads(Path(args.config).read_text(encoding="utf-8")) if args.config else {}
+        if not isinstance(config, dict):
+            raise ValueError("configuration must be an object")
+        Directory.web_text = text_options("web_text", config.get("web_text", {}), WEB_TEXT)
+        Directory.classic_text = text_options("classic_text", config.get("classic_text", {}), CLASSIC_TEXT, classic=True)
+        Directory.web_notice = notice_options(config.get("web_notice", {}))
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
     for key in config:
-        if key not in set(Directory.modes) | {"netplay_host","netplay_port"}:
+        if key not in set(Directory.modes) | {"netplay_host","netplay_port","web_text","classic_text","web_notice"}:
             parser.error("unknown option "+key)
     for key in Directory.modes:
         if key in config:

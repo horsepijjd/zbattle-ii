@@ -6,6 +6,12 @@ Run `python3 zbattle.py --host 0.0.0.0 --port 8080 --config config.example.json`
 
 Open the master address and netplay port in ZSNES. The enhanced browser supports double-click, Enter, **Connect**, **Waiting/Servers**, **Refresh** and **Close**. Stock clients use chat commands `SERVERS`, `WAITING`, `R` and `MORE`. Press Space then Enter for the next page on clients that suppress empty lines. `web`, `api`, `enhanced`, `classic`, `tcp`, `udp` and `automatic` independently enable each interface or registration mode.
 
+## Customize the directory
+
+Set `web_notice` in the JSON configuration to show an optional area on both web pages. Its `title`, `paragraphs` and `links` can be used independently. Each link has a `label` and a `url`. Use an `https://` or `http://` URL or a path starting with `/`. The title, paragraphs and link labels are plain UTF-8 text.
+
+Use `web_text` to set the browser title, page heading, navigation labels, table headings and empty messages. Use `classic_text` to set the stock ZSNES greeting, list headings, empty message, page hints and disabled-interface message. Keep classic text in printable ASCII and use 28 characters or fewer per message for the stock chat window. Omitted settings use the built-in defaults. See [the example configuration](config.example.json) for every key.
+
 ## Publish a server
 
 Configure zlinker with a name and heartbeat address. The publisher uses curl and refreshes its snapshot on changes and at least every 20 seconds. Entries disappear after 65 seconds without a heartbeat.
