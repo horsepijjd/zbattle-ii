@@ -113,6 +113,40 @@ def web_views(start, directory):
                 assert ('href="'+link+'"' in page) == (len(enabled) > 1 and name in enabled)
 
 
+def logging_settings(start, directory):
+    config = directory/"logging.json"
+    config.write_text(json.dumps(dict(netplay_port=0, logging=dict(console=False, file="logs/directory.log",
+                                include_ip=False, max_bytes=320, backup_count=2))))
+    process = start([sys.executable, str(base/"zbattle.py"), "--port", "0", "--config", str(config)])
+    url = process.stdout.readline().decode().split()[-1]
+    address = ("127.0.0.1", int(process.stdout.readline().split()[-1]))
+    with socket.create_connection(address, 3) as sock:
+        sock.sendall(b"ID\xde138n\x01F")
+        until(sock, b"\x38E\0")
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.connect(address)
+        sock.settimeout(3)
+        exchange(sock, 0, b"\1N", b"\1")
+        exchange(sock, 1, b"ID\xde136 \x01\x01", b"END. R TO REFRESH\0")
+    active = directory/"logs"/"directory.log"
+    text = active.read_text(encoding="utf-8")
+    assert "Native TCP enhanced connected" in text and "Native UDP classic connected" in text
+    try:
+        urlopen(Request(url+"/heartbeat", data=b"SECRET-PUBLISHER-TOKEN\n0\n"), timeout=3)
+        raise AssertionError("unregistered publisher accepted")
+    except HTTPError as error:
+        assert error.code == 403
+    assert "HTTP POST /heartbeat 403" in active.read_text(encoding="utf-8")
+    for _ in range(28):
+        with urlopen(url+"/api/v1", timeout=3) as response:
+            assert response.status == 200
+    archives = sorted(active.parent.glob("directory.log.*"))
+    assert len(archives) == 2
+    text = "".join(path.read_text(encoding="utf-8") for path in archives+[active])
+    assert "HTTP GET /api/v1 200" in text and " from 127.0.0.1" not in text
+    assert "SECRET-PUBLISHER-TOKEN" not in text
+
+
 def fixture_publisher(url):
     nonce, proof = b"b"*32, b"c"*32
     with socket.socket() as listener:
@@ -254,7 +288,8 @@ def run(exe):
 
         custom_text(start, Path(td))
         web_views(start, Path(td))
-        print("Verified automatic registration, capacity and totals, JSON, native TCP/UDP, and configurable web views and text.")
+        logging_settings(start, Path(td))
+        print("Verified registration, directory views, native TCP/UDP and configurable HTTP and native logging.")
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server",type=Path,default=server_dir/("zlinker-rs.exe" if os.name=="nt" else "target/release/zlinker-rs"))

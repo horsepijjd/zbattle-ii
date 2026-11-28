@@ -12,6 +12,8 @@ Edit `web_notice` to add community text and links. Use `web_text` and `classic_t
 
 Run `python3 -B test-directory.py --standalone` on Linux or Windows to exercise HTTP, TCP and UDP with a local fixture publisher. Pass `--server PATH` instead to exercise automatic registration using a real zlinker-rs build. The optional `test-windows.py` exercises the graphical ZSNES-N browser when the other two checkouts are available.
 
+The `logging` section controls console output, HTTP and native session events, and rotating log files. [Logging settings](DIRECTORY.md#logging)
+
 ## Screenshots
 
 **Web directory**

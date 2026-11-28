@@ -3,6 +3,7 @@ import socket
 import socketserver
 import threading
 import time
+from directory_log import log
 
 
 def packet(op, text):
@@ -17,6 +18,14 @@ def occupancy(row):
 
 def total_games(row):
     return str(row["total_games"]) if row["total_games"] is not None else "-"
+
+
+def native_log(directory, address, transport, session):
+    settings = directory.log_settings
+    if settings["native"]:
+        peer = " from "+address[0] if settings["include_ip"] else ""
+        log.info("Native %s %s %s%s", transport, "enhanced" if session.enhanced else "classic",
+                 "connected" if session.identified else "disabled", peer)
 
 
 class Session:
@@ -132,6 +141,7 @@ class Session:
 class TCPHandler(socketserver.BaseRequestHandler):
     def handle(self):
         session = Session(self.server.directory)
+        logged = False
         self.request.settimeout(90)
         try:
             while True:
@@ -139,6 +149,9 @@ class TCPHandler(socketserver.BaseRequestHandler):
                 if not data:
                     return
                 reply = session.feed(data)
+                if not logged and (session.identified or reply.startswith(b"!")):
+                    native_log(self.server.directory, self.client_address, "TCP", session)
+                    logged = True
                 self.request.sendall(reply)
                 if reply.startswith(b"!"):
                     return
@@ -211,7 +224,11 @@ class UDPHandler(socketserver.BaseRequestHandler):
                 sock.sendto(bytes([2,seq]),p.dest)
                 if diff<15: p.reorder.setdefault(seq,data[2:])
                 while p.recv in p.reorder:
-                    p.output.extend(p.session.feed(p.reorder.pop(p.recv)))
+                    identified = p.session.identified
+                    reply = p.session.feed(p.reorder.pop(p.recv))
+                    if not identified and (p.session.identified or reply.startswith(b"!")):
+                        native_log(self.server.directory, addr, "UDP", p.session)
+                    p.output.extend(reply)
                     if len(p.output)>1024*1024: raise ValueError("slow receiver")
                     p.recv=(p.recv+1)%256
             p.flush(sock,time.monotonic())

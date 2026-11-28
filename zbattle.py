@@ -11,6 +11,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from directory_log import configure as configure_logging, log
 from presentation import CLASSIC_TEXT, WEB_TEXT, notice_options, page_options, text_options
 
 TTL = 65
@@ -67,6 +68,18 @@ class Directory(BaseHTTPRequestHandler):
     def setup(self):
         self.request.settimeout(8)
         super().setup()
+
+    def log_request(self, code="-", size="-"):
+        if self.log_settings["http"]:
+            path = getattr(self, "path", "").partition("?")[0]
+            known = ("/", "/servers", "/games", "/both", "/heartbeat", "/api/v1", "/api/v1/servers", "/api/v1/games")
+            peer = " from "+self.client_address[0] if self.log_settings["include_ip"] else ""
+            method = self.command if self.command in ("GET", "POST", "HEAD") else "(other)"
+            log.info("HTTP %s %s %s%s", method, path if path in known else "(other)", code, peer)
+
+    def log_message(self, format, *args):
+        # Request bodies, query strings and raw request lines can contain credentials.
+        pass
 
     def respond(self, code, data=b"", mime="text/plain; charset=utf-8"):
         self.send_response(code)
@@ -212,6 +225,12 @@ class Directory(BaseHTTPRequestHandler):
         self.respond(200, body.encode(), "text/html; charset=utf-8")
 
 
+class HTTPServer(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        if self.RequestHandlerClass.log_settings["http"]:
+            log.error("HTTP request handler failed")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("registry", nargs="?", help="JSON file of approved server endpoints and SHA-256 token digests")
@@ -230,7 +249,7 @@ def main():
     except (OSError, ValueError) as error:
         parser.error(str(error))
     for key in config:
-        if key not in set(Directory.modes) | {"netplay_host","netplay_port","web_text","classic_text","web_notice","web_pages"}:
+        if key not in set(Directory.modes) | {"netplay_host","netplay_port","web_text","classic_text","web_notice","web_pages","logging"}:
             parser.error("unknown option "+key)
     for key in Directory.modes:
         if key in config:
@@ -238,15 +257,22 @@ def main():
                 parser.error(key+" requires true or false")
             Directory.modes[key] = config[key]
     Directory.registry = load_registry(args.registry) if args.registry else {}
-    http_class = ThreadingHTTPServer
+    try:
+        Directory.log_settings = configure_logging(config.get("logging", {}), args.config)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    http_class = HTTPServer
     if ":" in args.host:
-        http_class = type("HTTP6", (ThreadingHTTPServer,), {"address_family": socket.AF_INET6})
+        http_class = type("HTTP6", (HTTPServer,), {"address_family": socket.AF_INET6})
     with http_class((args.host, args.port), Directory) as server:
         from native import listen
         listeners = listen(Directory, config.get("netplay_host",args.host),config.get("netplay_port",7846))
-        print("ZBattle II listening at http://{}:{}".format("["+args.host+"]" if ":" in args.host else args.host,server.server_address[1]), flush=True)
+        url = "http://{}:{}".format("["+args.host+"]" if ":" in args.host else args.host,server.server_address[1])
+        print("ZBattle II listening at "+url, flush=True)
+        log.info("ZBattle II listening at %s", url)
         if listeners:
             print("Netplay port {}".format(listeners[0].server_address[1]), flush=True)
+            log.info("Native directory port %s", listeners[0].server_address[1])
         try:
             server.serve_forever()
         finally:

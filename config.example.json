@@ -8,6 +8,16 @@
   "tcp": true,
   "udp": true,
   "automatic": true,
+  "logging": {
+    "level": "info",
+    "console": true,
+    "file": "",
+    "max_bytes": 10485760,
+    "backup_count": 5,
+    "http": true,
+    "native": true,
+    "include_ip": true
+  },
   "web_pages": {
     "servers": true,
     "games": true,

@@ -14,6 +14,12 @@ Set `web_notice` in the JSON configuration to show an optional area on both web 
 
 Use `web_text` to set the browser title, page heading, navigation labels, table headings and empty messages. Use `classic_text` to set the stock ZSNES greeting, list headings, empty message, page hints and disabled-interface message. Keep classic text in printable ASCII and use 28 characters or fewer per message for the stock chat window. Omitted settings use the built-in defaults. See [the example configuration](config.example.json) for every key.
 
+## Logging
+
+Set `logging` in the JSON config to control log output. `level` accepts `debug`, `info`, `warn`, `error`, or `off`. Use `console` for stderr logging and `file` for a log path relative to the configuration. Leave `file` empty to disable file logging. `max_bytes` and `backup_count` control size-based rollover and the number of backups. Set either to `0` to keep a single append-only file.
+
+The `http` and `native` switches control HTTP access logs and native TCP/UDP session logs independently. Set `include_ip` to `false` to omit client IP addresses. Heartbeats log the status code without their tokens or body. Startup still prints HTTP and native listener addresses to stdout for scripts. [Example configuration](config.example.json)
+
 ## Publish a server
 
 Configure zlinker with a name and heartbeat address. The publisher uses curl and refreshes its snapshot on changes and at least every 20 seconds. Entries disappear after 65 seconds without a heartbeat.
