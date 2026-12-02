@@ -8,6 +8,8 @@ python3 zbattle.py --host 0.0.0.0 --port 8080 --config config.example.json
 
 Native clients connect on port `7846` by default. The enhanced browser displays server details for a selected server and server and room details for a selected waiting game. [Registration and API guide](DIRECTORY.md)
 
+See the [Linux and Windows deployment guide](DEPLOYMENT.md) for setup, firewall ports, and automatic startup.
+
 Edit `web_notice` to add community text and links. Use `web_text` and `classic_text` to customize the web pages and stock ZSNES messages. `web_pages` controls the servers-only, waiting-games-only, and combined views and selects the homepage. [Example configuration](config.example.json)
 
 Run `python3 -B test-directory.py --standalone` on Linux or Windows to exercise HTTP, TCP and UDP with a local fixture publisher. Pass `--server PATH` instead to exercise automatic registration using a real zlinker-rs build. The optional `test-windows.py` exercises the graphical ZSNES-N browser when the other two checkouts are available.
