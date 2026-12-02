@@ -10,6 +10,8 @@ Native clients connect on port `7846` by default. The enhanced browser displays 
 
 See the [Linux and Windows deployment guide](DEPLOYMENT.md) for setup, firewall ports, and automatic startup.
 
+See [Benchmarks](BENCHMARKS.md) for measured CPU, RAM, latency, and throughput over native TCP, native UDP, and HTTP.
+
 Edit `web_notice` to add community text and links. Use `web_text` and `classic_text` to customize the web pages and stock ZSNES messages. `web_pages` controls the servers-only, waiting-games-only, and combined views and selects the homepage. [Example configuration](config.example.json)
 
 Run `python3 -B test-directory.py --standalone` on Linux or Windows to exercise HTTP, TCP and UDP with a local fixture publisher. Pass `--server PATH` instead to exercise automatic registration using a real zlinker-rs build. The optional `test-windows.py` exercises the graphical ZSNES-N browser when the other two checkouts are available.

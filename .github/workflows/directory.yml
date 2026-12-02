@@ -11,3 +11,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python -B test-directory.py --standalone
+      - run: python -B benchmark_network.py --iterations 5
