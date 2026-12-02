@@ -255,12 +255,10 @@ def run(exe, server, screenshots, transport_filter):
             choose_rom(h)
             started=time.monotonic()
             def progress(handle, label):
-                for x,y in ((5,20),(30,30)):
-                    if gui.matches(handle,x+10,y+91,label):
-                        px=gui.screen(handle)
-                        if px(x+13,y+104)!=px(x+117,y+104):
-                            return True
-                return False
+                if not gui.matches(handle,54,86,"ROM TRANSFER") or not gui.matches(handle,57,99,label):
+                    return False
+                px=gui.screen(handle)
+                return px(64,119)!=px(169,119)
             gui.wait(lambda:progress(g,"RECEIVING ROM"),"receiving ROM progress bar advances")
             capture("p2p-rom-progress-receiving-"+transport,g)
             gui.wait(lambda:progress(h,"SENDING ROM"),"sending ROM progress bar advances")
