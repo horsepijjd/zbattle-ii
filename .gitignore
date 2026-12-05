@@ -3,3 +3,6 @@ __pycache__/
 /registry.json
 /zbattle.json
 /logs/
+/acme/
+/dist/
+/target/

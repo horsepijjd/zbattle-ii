@@ -4,11 +4,33 @@ permissions:
   contents: read
 jobs:
   directory:
+    timeout-minutes: 15
     strategy:
       matrix:
         os: [ubuntu-24.04, windows-2022]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - run: cargo build --release --locked
       - run: python -B test-directory.py --standalone
+      - name: Check HTTPS and ACME
+        shell: pwsh
+        run: |
+          $openssl = (Get-Command openssl -ErrorAction SilentlyContinue).Source
+          if (!$openssl -and $IsWindows) {
+            $openssl = Join-Path $env:ProgramFiles 'Git/usr/bin/openssl.exe'
+          }
+          if (!$openssl) { throw 'OpenSSL CLI is required for the HTTPS fixtures.' }
+          python -B test-https.py --openssl $openssl
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B test-acme.py --openssl $openssl
       - run: python -B benchmark_network.py --iterations 5
+      - name: Package release candidate
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        run: python -B package-release.py
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: zbattle-ii-${{ matrix.os }}
+          path: dist/*
+          if-no-files-found: error

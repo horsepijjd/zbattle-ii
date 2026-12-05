@@ -1,28 +1,61 @@
 # ZBattle II
 
-Run `python3 zbattle.py --host 0.0.0.0 --port 8080 --config config.example.json` with Python 3.7 or later. HTTP serves the directory and heartbeat endpoint. Native netplay uses port 7846 by default.
+Build and run the directory from the checkout:
 
-`/servers` shows servers, `/games` shows waiting games with their connection addresses, and `/both` shows both lists. `/` opens the configured default view. `/api/v1` returns a JSON object containing `servers` and `games`. `/api/v1/servers` and `/api/v1/games` return those arrays individually. Server records include `users`, `user_limit`, `total_games`, and the number of discoverable `waiting` games. Older publishers can leave the limit and total unknown. Totals count the rooms currently held by the server, including full, started and password-protected rooms. Those rooms are excluded from the waiting games list. A waiting game includes its room ID, name, server, host, port, address, player count, limit, version, transport and launch URL. Room IDs are local to each server.
+```sh
+cargo build --release --locked
+target/release/zbattle-ii --host 0.0.0.0 --port 8080 --config config.example.json
+```
+
+On Windows, run `target/release/zbattle-ii.exe` with the same arguments. ZBattle II serves both the ZSNES directory and the VirtuaNES waiting-game protocol on native port 7846 by default. The directory executable runs without Python.
+
+`/servers` shows servers, `/games` shows waiting games, and `/` opens the configured default view. Each page has a **Refresh** link. `/api/v1` returns the `servers` and `games` arrays. `/api/v1/servers` and `/api/v1/games` return them individually. Game entries identify their `platform` as `zsnes` or `virtuanes`. ZSNES games include a server-local room ID. The web listing includes games with open seats and excludes started or password-protected ZSNES games. Set `web_split_games=true` to give each platform its own waiting-game table. Use [config.example.json](config.example.json) to customize the text. Set `"web_template": "index.example.html"` to try the [sample HTML template](index.example.html).
 
 Open the master address and netplay port in ZSNES. The enhanced browser supports double-click, Enter, **Connect**, **Waiting/Servers**, **Refresh** and **Close**. Stock clients use chat commands `SERVERS`, `WAITING`, `R` and `MORE`. Press Space then Enter for the next page on clients that suppress empty lines. `web`, `api`, `enhanced`, `classic`, `tcp`, `udp` and `automatic` independently enable each interface or registration mode.
 
-## Customize the directory
+In VirtuaNES-K use the same host and native port in **Directory**. **List my game** advertises the host, and **Refresh** lists VirtuaNES games. ZSNES clients receive ZSNES games and servers. Set `zsnes=false` or `virtuanes=false` to turn off one platform's native directory and remove its entries from the web. Install the protocol handlers supplied with the respective emulators to open `zsnes://` and `virtuanes://` links from a browser.
 
-Use `web_pages` to enable or disable `servers`, `games` and `both` individually. Set `default` to the enabled view that should open at `/`. All three views are enabled by default, and `/` opens `both`. Disabling a web view removes its navigation link and leaves the JSON and native interfaces available.
+## HTTPS
 
-Set `web_notice` in the JSON configuration to show an optional area on both web pages. Its `title`, `paragraphs` and `links` can be used independently. Each link has a `label` and a `url`. Use an `https://` or `http://` URL or a path starting with `/`. The title, paragraphs and link labels are plain UTF-8 text.
+ZBattle II can serve HTTPS directly with Rustls and TLS 1.2 or 1.3. Merge these settings into the JSON configuration to use an existing certificate and private key. Set `http` to `true` to keep the separate HTTP listener on `--port`. Paths are relative to the configuration file unless absolute. ZBattle II checks for updated PEM files every 15 seconds and keeps the last working certificate if a reload fails.
 
-Use `web_text` to set the browser title, page heading, navigation labels, table headings and empty messages. Use `classic_text` to set the stock ZSNES greeting, list headings, empty message, page hints and disabled-interface message. Keep classic text in printable ASCII and use 28 characters or fewer per message for the stock chat window. Omitted settings use the built-in defaults. See [the example configuration](config.example.json) for every key.
+```json
+{
+  "http": false,
+  "https": {"port": 443, "certificate": "fullchain.pem", "key": "privkey.pem"}
+}
+```
 
-## Logging
+### Built-in ACME
 
-Set `logging` in the JSON config to control log output. `level` accepts `debug`, `info`, `warn`, `error`, or `off`. Use `console` for stderr logging and `file` for a log path relative to the configuration. Leave `file` empty to disable file logging. `max_bytes` and `backup_count` control size-based rollover and the number of backups. Set either to `0` to keep a single append-only file.
+ZBattle II can obtain and renew a certificate for one DNS name using its Rust ACME client and the [HTTP-01 challenge](https://www.rfc-editor.org/rfc/rfc8555.html#section-8.3). The default CA is Let's Encrypt. Review the CA's terms before enabling `accept_terms`.
 
-The `http` and `native` switches control HTTP access logs and native TCP/UDP session logs independently. Set `include_ip` to `false` to omit client IP addresses. Heartbeats log the status code without their tokens or body. Startup still prints HTTP and native listener addresses to stdout for scripts. [Example configuration](config.example.json)
+```json
+{
+  "http": false,
+  "https": {
+    "port": 443,
+    "acme": {
+      "domain": "directory.example.org",
+      "email": "operator@example.org",
+      "accept_terms": true,
+      "state_dir": "acme"
+    }
+  }
+}
+```
+
+Point the DNS name at the server and make public TCP port 80 reach ZBattle II. If the regular HTTP listener uses the challenge port, it also serves challenges. Otherwise, ZBattle II opens a temporary listener on the configured `--host` during validation. Set `acme.http_port` when a router or proxy forwards public port 80 to a different local port. With `http=false`, the temporary listener serves only the active challenge.
+
+Keep `state_dir` private and writable by ZBattle II. Relative paths are resolved from the JSON configuration file. The service stores the account key and issued certificate there, reuses a valid certificate on restart, and loads renewed certificates without a restart. Set `acme.directory` to use another HTTPS ACME directory, such as Let's Encrypt staging. The CA must support HTTP-01 and allow account registration without external account binding. The client verifies the CA endpoint with the system root store or the PEM bundle specified by `SSL_CERT_FILE`.
+
+### Reverse proxy
+
+You can also let a reverse proxy obtain the certificate and terminate HTTPS. Enable `http`, omit `https`, bind the web listener to loopback, and forward the site and `/heartbeat` with the original paths and a Content-Length for heartbeat requests. Configure `netplay_host` separately for emulator access. Native emulator clients connect directly to the native TCP and UDP listeners.
 
 ## Publish a server
 
-Configure zlinker with a name and heartbeat address. The publisher uses curl and refreshes its snapshot on changes and at least every 20 seconds. Entries disappear after 65 seconds without a heartbeat.
+Configure zlinker with a name and the ZBattle II HTTPS heartbeat URL. The server opens the connection directly and refreshes the snapshot on changes and at least every 20 seconds. Entries disappear after 65 seconds without a heartbeat.
 
 ```ini
 master_enabled=true
@@ -30,7 +63,9 @@ master_name=Friday SNES
 master_url=https://directory.example.org/heartbeat
 ```
 
-Automatic registration verifies a random challenge at the observed source IP and advertised game-server TCP port. Forward that port to zlinker. The heartbeat endpoint must see the publisher's actual address. For reverse-proxy deployments that hide it, use the registry option below. The check establishes control of the endpoint. The server supplies the game names and player counts.
+Rustls verifies the certificate chain and endpoint name and requires TLS 1.2 or newer. It uses the Windows root store or the system CA bundle on Linux. Set `master_ca_file` to a PEM file for a private CA or a self-signed server certificate. Relative paths start in the directory containing `zlinker.conf`. `SSL_CERT_FILE` can supply a default PEM bundle when the configuration omits `master_ca_file`. Plain HTTP is available at `127.0.0.1` for local testing.
+
+Automatic registration verifies a random challenge at the observed source IP and advertised game-server TCP port. Forward that port to zlinker. ZBattle II uses the socket peer address for this check. For a reverse proxy that hides the publisher address, use the registry option below. The check establishes control of the endpoint. The server supplies the game names and player counts.
 
 For a fixed DNS name, pass a registry file as the positional argument. Generate a unique credential with `python -c "import secrets,hashlib; t=secrets.token_hex(32); print(t,hashlib.sha256(t.encode()).hexdigest())"`. Set `master_token` on the game server and put its digest in the registry.
 
@@ -38,4 +73,4 @@ For a fixed DNS name, pass a registry file as the positional argument. Generate 
 {"Friday SNES":{"host":"play.example.org","port":7845,"token_sha256":"64 lowercase hexadecimal characters"}}
 ```
 
-The ZSNES-N project provides a Windows link handler. Run `python3 -B test-directory.py --standalone` for automatic publication, JSON and native browsing. The zlinker-rs checkout provides the registry-token integration test.
+The regression drivers use Python and launch the Rust executable. Run `python -B test-directory.py --standalone` for automatic publication with a fixture publisher and native browsing. With the OpenSSL CLI installed, run `python -B test-https.py` for HTTPS and PEM reload, and `python -B test-acme.py` for issuance and renewal against a local test CA. Pass `--server PATH` to `test-https.py` or replace `--standalone` with `--server PATH` in `test-directory.py` to exercise the ZLinker release executable.

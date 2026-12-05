@@ -7,22 +7,21 @@ import json
 import os
 from pathlib import Path
 import socket
-import sys
 import tempfile
 import time
 from urllib.request import Request, urlopen
 
 from benchmark_metrics import ReliableUdp, Traffic, add_iterations, measure, print_header, server_process, startup_line
+from test_support import directory_binary
 
 
-ROOT = Path(__file__).resolve().parent
 GAME_COUNT = 32
 HELLO = b"ID\xde138n\x01F"
 WAITING = b"\x02>WAITING\0"
 END = b"\x38E\0"
 
 
-def benchmark(iterations):
+def benchmark(iterations, directory):
     with tempfile.TemporaryDirectory() as folder, ExitStack() as stack:
         config = Path(folder) / "zbattle.json"
         config.write_text(json.dumps({
@@ -39,7 +38,7 @@ def benchmark(iterations):
             },
         }), encoding="utf-8")
         child = stack.enter_context(server_process(
-            [sys.executable, "-B", str(ROOT / "zbattle.py"), str(registry), "--port", "0", "--config", str(config)],
+            [str(directory.resolve()), str(registry), "--port", "0", "--config", str(config)],
             folder,
         ))
         url = startup_line(child, "ZBattle II listening").split()[-1]
@@ -96,10 +95,11 @@ def benchmark(iterations):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     add_iterations(parser)
+    parser.add_argument("--directory", type=Path, default=directory_binary())
     args = parser.parse_args()
     if args.iterations < 1:
         parser.error("--iterations must be positive")
-    benchmark(args.iterations)
+    benchmark(args.iterations, args.directory)
 
 
 if __name__ == "__main__":

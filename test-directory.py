@@ -5,14 +5,13 @@ import os
 from pathlib import Path
 import socket
 import subprocess
-import sys
 import tempfile
 import threading
 import time
 from urllib.request import urlopen, Request
 from urllib.error import HTTPError
 from contextlib import ExitStack
-from presentation import notice_options
+from test_support import directory_binary
 
 base=Path(__file__).resolve().parent
 server_dir=base.parent/"zlinker-rs"
@@ -36,6 +35,57 @@ def exchange(sock, seq, payload, marker):
     return out
 
 
+def mixed_clients_keep_their_native_lists(start, folder, url, port):
+    with socket.socket() as callback, socket.create_connection(("127.0.0.1", port), 3) as publisher:
+        callback.bind(("127.0.0.1", 0))
+        callback.listen()
+        callback.settimeout(3)
+        game_port = callback.getsockname()[1]
+        publisher.sendall(b"HOST4\t" + str(game_port).encode() + b"\t3\t")
+        publisher.sendall(b"NES FIXTURE".hex().encode() + b"\t" + b"NES HOST".hex().encode() + b"\n")
+        challenge = until(publisher, b"\n")
+        assert challenge.startswith(b"VERIFY\t")
+        conn, _ = callback.accept()
+        with conn:
+            assert until(conn, b"\n") == b"VNPROBE\n"
+            conn.sendall(challenge.replace(b"VERIFY", b"VNPROOF", 1))
+        assert until(publisher, b"\n") == b"OK\n"
+        publisher.sendall(b"COUNT\t2\n")
+        assert until(publisher, b"\n") == b"OK\n"
+        with socket.create_connection(("127.0.0.1", port), 3) as browser:
+            browser.sendall(b"LIST3\n")
+            rows = until(browser, b"END\n")
+            assert rows.startswith(f"GAME\t127.0.0.1:{game_port}\t2\t3\t".encode())
+            assert rows.count(b"GAME\t") == 1
+        with socket.create_connection(("127.0.0.1", port), 3) as browser:
+            browser.sendall(b"ID\xde138n\x01F")
+            until(browser, b"\x38E\0")
+            browser.sendall(b"\2>WAITING\0")
+            rows = until(browser, b"\x38E\0")
+            assert b"GAME 0" in rows and b"NES FIXTURE" not in rows
+        games = json.load(urlopen(url + "/api/v1/games", timeout=3))
+        assert {game["platform"] for game in games} == {"zsnes", "virtuanes"}
+        page = urlopen(url + "/games", timeout=3).read()
+        assert f'virtuanes://127.0.0.1:{game_port}'.encode() in page and b">Refresh</a>" in page
+
+    for disabled in ("zsnes", "virtuanes"):
+        config = folder / f"no-{disabled}.json"
+        config.write_text(json.dumps({"netplay_port": 0, disabled: False}))
+        server = start(["--port", "0", "--config", str(config)])
+        server.stdout.readline()
+        native = int(server.stdout.readline().split()[-1])
+        with socket.create_connection(("127.0.0.1", native), 3) as browser:
+            if disabled == "zsnes":
+                assert until_after_send(browser, b"LIST3\n", b"END\n") == b"END\n"
+            else:
+                assert until_after_send(browser, b"LIST3\n", b"ERR\n") == b"ERR\n"
+
+
+def until_after_send(sock, request, marker):
+    sock.sendall(request)
+    return until(sock, marker)
+
+
 def custom_text(start, directory):
     config = directory/"custom.json"
     config.write_text(json.dumps(dict(
@@ -51,7 +101,7 @@ def custom_text(start, directory):
                           games_heading="OPEN ROOMS", empty="NOTHING AVAILABLE",
                           more="MORE ROOMS", end="PRESS R TO REFRESH", disabled="INTERFACE DISABLED"),
     )), encoding="utf-8")
-    process = start([sys.executable, str(base/"zbattle.py"), "--port", "0", "--config", str(config)])
+    process = start(["--port", "0", "--config", str(config)])
     url = process.stdout.readline().decode().split()[-1]
     address = ("127.0.0.1", int(process.stdout.readline().split()[-1]))
     page = urlopen(url, timeout=3).read().decode()
@@ -84,11 +134,9 @@ def custom_text(start, directory):
         sock.sendall(b"ID\xde138n\x01F")
         assert until(sock, b"\0") == b"!INTERFACE DISABLED\0"
     for unsafe in ("javascript:alert(1)", "//example.org", "/\\example.org", "https:///missing-host"):
-        try:
-            notice_options(dict(links=[dict(label="Unsafe link", url=unsafe)]))
-        except ValueError:
-            continue
-        raise AssertionError("accepted URL " + repr(unsafe))
+        config.write_text(json.dumps(dict(web_notice=dict(links=[dict(label="Unsafe link", url=unsafe)]))))
+        process = start(["--port", "0", "--config", str(config)])
+        assert process.wait(timeout=3) != 0, ("accepted URL", unsafe)
 
 
 def web_views(start, directory):
@@ -97,8 +145,9 @@ def web_views(start, directory):
                              ({"games"}, "games"), ({"both"}, "both")):
         config = directory/"views.json"
         pages = {name: name in enabled for name in paths}
-        config.write_text(json.dumps(dict(web_pages=dict(pages, default=default), classic=False, enhanced=False)))
-        process = start([sys.executable, str(base/"zbattle.py"), "--port", "0", "--config", str(config)])
+        config.write_text(json.dumps(dict(web_pages=dict(pages, default=default), classic=False,
+                                          enhanced=False, virtuanes=False)))
+        process = start(["--port", "0", "--config", str(config)])
         url = process.stdout.readline().decode().split()[-1]
         for path, view in [("/", default)]+[(path, name) for name, path in paths.items()]:
             try:
@@ -117,7 +166,7 @@ def logging_settings(start, directory):
     config = directory/"logging.json"
     config.write_text(json.dumps(dict(netplay_port=0, logging=dict(console=False, file="logs/directory.log",
                                 include_ip=False, max_bytes=320, backup_count=2))))
-    process = start([sys.executable, str(base/"zbattle.py"), "--port", "0", "--config", str(config)])
+    process = start(["--port", "0", "--config", str(config)])
     url = process.stdout.readline().decode().split()[-1]
     address = ("127.0.0.1", int(process.stdout.readline().split()[-1]))
     with socket.create_connection(address, 3) as sock:
@@ -175,17 +224,19 @@ def fixture_publisher(url):
     return port
 
 
-def run(exe):
+def run(exe, directory_exe):
     with tempfile.TemporaryDirectory() as td, ExitStack() as stack:
-        def start(args):
-            p=subprocess.Popen(args,cwd=td,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+        def child(args):
+            p=subprocess.Popen(args,cwd=td,stdout=subprocess.PIPE)
             def stop():
                 p.kill();p.wait()
             stack.callback(stop)
             return p
+        def start(args):
+            return child([str(directory_exe.resolve()), *args])
         cfg=Path(td)/"zb.json"
         cfg.write_text(json.dumps(dict(netplay_port=0)))
-        directory=start([sys.executable,str(base/"zbattle.py"),"--port","0","--config",str(cfg)])
+        directory=start(["--port","0","--config",str(cfg)])
         url=directory.stdout.readline().decode().split()[-1]
         master=("127.0.0.1",int(directory.stdout.readline().split()[-1]))
         if exe is None:
@@ -193,7 +244,7 @@ def run(exe):
         else:
             cfg=Path(td)/"server.conf"
             cfg.write_text("master_url="+url+"/heartbeat\nmaster_name=LOCAL SNES\nmax_users=24\n")
-            server=start([str(exe.resolve()),"--bind","127.0.0.1:0","--config",str(cfg)])
+            server=child([str(exe.resolve()),"--bind","127.0.0.1:0","--config",str(cfg)])
             port=int(server.stdout.readline().split(b":")[-1].split()[0])
             for i in range(3):
                 s=stack.enter_context(socket.create_connection(("127.0.0.1",port),3))
@@ -262,7 +313,7 @@ def run(exe):
         restricted=Path(td)/"restricted.json"
         restricted.write_text(json.dumps(dict(netplay_port=0, web=False, api=False,
                                               enhanced=False, udp=False, automatic=False)))
-        tcp_only=start([sys.executable,str(base/"zbattle.py"),"--port","0","--config",str(restricted)])
+        tcp_only=start(["--port","0","--config",str(restricted)])
         restricted_url=tcp_only.stdout.readline().decode().split()[-1]
         restricted_port=int(tcp_only.stdout.readline().split()[-1])
         for path in ("/","/api/v1"):
@@ -286,13 +337,15 @@ def run(exe):
             except (socket.timeout, ConnectionResetError):
                 pass
 
+        mixed_clients_keep_their_native_lists(start, Path(td), url, master[1])
         custom_text(start, Path(td))
         web_views(start, Path(td))
         logging_settings(start, Path(td))
         print("Verified registration, directory views, native TCP/UDP and configurable HTTP and native logging.")
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--server",type=Path,default=server_dir/("zlinker-rs.exe" if os.name=="nt" else "target/release/zlinker-rs"))
+    parser.add_argument("--server",type=Path,default=server_dir/"target/release"/("zlinker-rs.exe" if os.name=="nt" else "zlinker-rs"))
+    parser.add_argument("--directory",type=Path,default=directory_binary())
     parser.add_argument("--standalone",action="store_true",help="use a local fixture publisher")
     args=parser.parse_args()
-    run(None if args.standalone else args.server)
+    run(None if args.standalone else args.server, args.directory)

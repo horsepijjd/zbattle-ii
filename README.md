@@ -1,22 +1,25 @@
 # ZBattle II
 
-ZBattle II is a directory for ZSNES servers and waiting games. It serves a web page, JSON APIs, and the ZSNES lobby protocol over TCP and reliable UDP. It runs on Python 3.7 or newer with the standard library.
+ZBattle II is a shared directory for ZSNES servers and VirtuaNES-K games. The Rust executable serves the web listings, JSON API, and both native directory protocols. It supports direct HTTPS using Rustls, with automatic ACME issuance and renewal or external PEM certificates.
 
 ```sh
-python3 zbattle.py --host 0.0.0.0 --port 8080 --config config.example.json
+cargo build --release --locked
+target/release/zbattle-ii --host 0.0.0.0 --port 8080 --config config.example.json
 ```
 
-Native clients connect on port `7846` by default. The enhanced browser displays server details for a selected server and server and room details for a selected waiting game. [Registration and API guide](DIRECTORY.md)
+Use Rust 1.85 or newer and a native C toolchain for the Rustls `ring` provider when building from source. On Windows the executable ends in `.exe`. Native clients connect on port `7846` by default. [Registration and API guide](DIRECTORY.md)
+
+If you downloaded a release archive, run the executable directly from the extracted directory with `--config config.example.json`.
 
 See the [Linux and Windows deployment guide](DEPLOYMENT.md) for setup, firewall ports, and automatic startup.
 
-See [Benchmarks](BENCHMARKS.md) for measured CPU, RAM, latency, and throughput over native TCP, native UDP, and HTTP.
+See [Benchmarks](BENCHMARKS.md) for the loopback benchmark and its historical baseline.
 
 Edit `web_notice` to add community text and links. Use `web_text` and `classic_text` to customize the web pages and stock ZSNES messages. `web_pages` controls the servers-only, waiting-games-only, and combined views and selects the homepage. [Example configuration](config.example.json)
 
 Run `python3 -B test-directory.py --standalone` on Linux or Windows to exercise HTTP, TCP and UDP with a local fixture publisher. Pass `--server PATH` instead to exercise automatic registration using a real zlinker-rs build. The optional `test-windows.py` exercises the graphical ZSNES-N browser when the other two checkouts are available.
 
-The `logging` section controls console output, HTTP and native session events, and rotating log files. [Logging settings](DIRECTORY.md#logging)
+The [example configuration](config.example.json) includes logging controls for console output, HTTP and native session events, and rotating log files.
 
 ## Screenshots
 

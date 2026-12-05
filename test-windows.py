@@ -10,10 +10,10 @@ import os
 import shutil
 import socket
 import subprocess
-import sys
 import tempfile
 import time
 from urllib.request import urlopen
+from test_support import directory_binary
 
 here=Path(__file__).resolve().parent
 base=Path(os.environ.get("ZLINKER_RS_DIR",here.parent/"zlinker-rs"))
@@ -42,7 +42,7 @@ def cartridge(path, size=512*1024):
     rom[0x7ffc:0x7ffe]=bytes.fromhex("00 80")
     path.write_bytes(rom)
 
-def run(exe, server, screenshots, transport_filter):
+def run(exe, server, screenshots, transport_filter, directory_exe):
     def capture(name, h):
         gui.screenshot(screenshots, name, h)
 
@@ -59,7 +59,7 @@ def run(exe, server, screenshots, transport_filter):
             stack.callback(stop)
             return p
         cfg=work/"master.json";cfg.write_text('{"netplay_port":0}')
-        m=process([sys.executable,str(here/"zbattle.py"),"--config",str(cfg),"--port","0"])
+        m=process([str(directory_exe.resolve()),"--config",str(cfg),"--port","0"])
         url=m.stdout.readline().decode().split()[-1]
         masterport=int(m.stdout.readline().split()[-1])
         cfg=work/"server.conf";cfg.write_text("rom_transfer=all\ntimeout_seconds=300\nmaster_name=LOCAL SNES\nmaster_url="+url+"/heartbeat\n")
@@ -310,5 +310,6 @@ if __name__=="__main__":
     parser.add_argument("--server",type=Path,default=gui.default_server)
     parser.add_argument("--screenshots",type=Path)
     parser.add_argument("--transport",choices=("tcp","udp"))
+    parser.add_argument("--directory",type=Path,default=directory_binary())
     args=parser.parse_args()
-    run(args.client,args.server,args.screenshots,args.transport)
+    run(args.client,args.server,args.screenshots,args.transport,args.directory)

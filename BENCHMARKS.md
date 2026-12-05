@@ -3,12 +3,13 @@
 Run from the checkout with Python 3.7 or newer. Use `python` in Windows PowerShell. Use `--iterations N` to change the number of requests per workload.
 
 ```sh
+cargo build --release --locked
 python3 -B benchmark_network.py --iterations 1000
 ```
 
 The script starts ZBattle II on ephemeral loopback ports and registers one game server with 32 waiting games through the authenticated heartbeat endpoint. The client sends one request at a time. Native browsing reuses the emulator's TCP and reliable UDP sessions. HTTP uses a new connection per request. Each workload checks for the last fixture game. Server request logging is disabled for the benchmark.
 
-## Sample run
+## Historical Python baseline
 
 Windows x64, Intel Core i3-1215U, Python 3.10.19.
 

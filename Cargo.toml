@@ -1,0 +1,17 @@
+[package]
+name = "zbattle-ii"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+[package.metadata.github-release]
+files = ["README.md", "DEPLOYMENT.md", "DIRECTORY.md", "RELEASE-NOTES.md", "config.example.json", "index.example.html"]
+
+[dependencies]
+ring = "0.17"
+rustls = { version = "0.23.19", default-features = false, features = ["ring", "std", "tls12"] }
+subtle = "2.6"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
