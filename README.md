@@ -21,6 +21,8 @@ Run `python3 -B test-directory.py --standalone` on Linux or Windows to exercise 
 
 The [example configuration](config.example.json) includes logging controls for console output, HTTP and native session events, and rotating log files.
 
+ZBattle II is available under the [GNU General Public License, version 2 or later](LICENSE).
+
 ## Screenshots
 
 **Web directory**

@@ -3,10 +3,11 @@ name = "zbattle-ii"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"
+license = "GPL-2.0-or-later"
 publish = false
 
 [package.metadata.github-release]
-files = ["README.md", "DEPLOYMENT.md", "DIRECTORY.md", "RELEASE-NOTES.md", "config.example.json", "index.example.html"]
+files = ["LICENSE", "README.md", "DEPLOYMENT.md", "DIRECTORY.md", "RELEASE-NOTES.md", "config.example.json", "index.example.html"]
 
 [dependencies]
 ring = "0.17"
