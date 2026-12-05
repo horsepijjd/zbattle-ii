@@ -8,7 +8,7 @@ Use a release binary or build with Rust 1.85 or newer and a native C toolchain f
 | Web, JSON and registration | HTTP over TCP | 8080 | Browsers, API clients, and publishing ZLinker servers |
 | Direct HTTPS | TLS over TCP | Configured, typically 443 | Browsers, API clients, and publishing ZLinker servers |
 
-Allow inbound TCP and UDP 7846 for native clients. Choose direct HTTPS with a PEM certificate or built-in ACME, or terminate HTTPS at a reverse proxy. ZBattle II also makes outbound TCP connections to game servers when verifying automatic registrations. A machine running VirtuaNet as well needs distinct native listener addresses or ports for the two directories. Change ZBattle II's native port with `netplay_port` in its JSON config. [HTTPS and ACME configuration](DIRECTORY.md#https)
+Allow inbound TCP and UDP 7846 for native clients. Choose direct HTTPS with a PEM certificate or built-in ACME, or terminate HTTPS at a reverse proxy. ZBattle II makes outbound TCP connections to verify ZLinker publishers and VirtuaNES-K hosts. Change the shared native port with `netplay_port` in its JSON config. [HTTPS and ACME configuration](DIRECTORY.md#https)
 
 ## Linux
 
