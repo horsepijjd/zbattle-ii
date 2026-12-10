@@ -12,6 +12,8 @@
   "tcp": true,
   "udp": true,
   "automatic": true,
+  "require_valid_zlinker_certificate": false,
+  "zlinker_ca_file": null,
   "logging": {
     "level": "info",
     "console": true,

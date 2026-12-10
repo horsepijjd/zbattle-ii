@@ -1,4 +1,5 @@
 mod acme;
+mod certificates;
 mod config;
 mod directory;
 mod http;
@@ -76,11 +77,22 @@ fn run() -> io::Result<()> {
     let native_host = cfg.netplay_host.as_str();
     let native_tcp = cfg.virtuanes || (zsnes && cfg.tcp);
     let (udp, tcp) = bind_native(native_host, cfg.netplay_port, zsnes && cfg.udp, native_tcp)?;
+    let virtuanes_tls = cfg
+        .https
+        .as_ref()
+        .and_then(|https| https.virtuanes_tls_port)
+        .filter(|_| cfg.virtuanes)
+        .map(|port| TcpListener::bind((native_host, port)))
+        .transpose()?;
     if let Some(plain) = plain {
         web(plain, &host, "http", &directory, None)?;
     }
     if let Some(secure) = secure {
         let context = tls::start(Arc::clone(&directory), &host, shared_http_port)?;
+        if let Some(listener) = virtuanes_tls {
+            println!("VirtuaNES TLS port {}", listener.local_addr()?.port());
+            virtuanes::serve_tls(listener, Arc::clone(&directory), Arc::clone(&context));
+        }
         web(secure, &host, "https", &directory, Some(context))?;
     }
     let native = udp

@@ -7,7 +7,7 @@ cargo build --release --locked
 target/release/zbattle-ii --host 0.0.0.0 --port 8080 --config config.example.json
 ```
 
-Use Rust 1.85 or newer and a native C toolchain for the Rustls `ring` provider when building from source. On Windows the executable ends in `.exe`. Native clients connect on port `7846` by default. [Registration and API guide](DIRECTORY.md)
+Use Rust 1.85 or newer and a native C toolchain for AWS-LC when building from source. On Windows the executable ends in `.exe`. Native clients connect on port `7846` by default. [Registration and API guide](DIRECTORY.md)
 
 If you downloaded a release archive, run the executable directly from the extracted directory with `--config config.example.json`.
 

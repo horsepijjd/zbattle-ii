@@ -2,7 +2,7 @@ use crate::acme::{crypto, Issuer};
 use crate::config::CertificateSource;
 use crate::directory::Directory;
 use crate::http::Tls;
-use ring::digest::{digest, Digest, SHA256};
+use aws_lc_rs::digest::{digest, Digest, SHA256};
 use rustls::pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer};
 use rustls::ServerConfig;
 use std::fs;

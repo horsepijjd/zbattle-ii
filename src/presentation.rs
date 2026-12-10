@@ -26,14 +26,15 @@ fn optional(n: Option<u16>) -> String {
 
 fn server_fields(s: &Server) -> String {
     format!(
-        r#""host":{},"port":{},"address":{},"users":{},"user_limit":{},"total_games":{},"waiting":{}"#,
+        r#""host":{},"port":{},"address":{},"users":{},"user_limit":{},"total_games":{},"waiting":{},"certificate_verified":{}"#,
         quote(&s.host),
         s.port,
         quote(&s.address()),
         s.users,
         optional(s.user_limit),
         optional(s.total_games),
-        s.waiting
+        s.waiting,
+        s.certificate_verified
     )
 }
 
@@ -46,7 +47,7 @@ fn decoded(hex: &str) -> String {
 
 fn virtua_json(addr: SocketAddr, game: &VirtuaGame) -> String {
     format!(
-        r#"{{"name":{},"server":{},"address":{},"host":{},"port":{},"platform":"virtuanes","players":{},"limit":{},"version":"VirtuaNES-K","transport":"TCP","url":{}}}"#,
+        r#"{{"name":{},"server":{},"address":{},"host":{},"port":{},"platform":"virtuanes","players":{},"limit":{},"version":"VirtuaNES-K","transport":{},"url":{}}}"#,
         quote(&decoded(&game.title)),
         quote(&decoded(&game.nick)),
         quote(&addr.to_string()),
@@ -54,7 +55,15 @@ fn virtua_json(addr: SocketAddr, game: &VirtuaGame) -> String {
         addr.port(),
         game.players,
         game.limit,
-        quote(&format!("virtuanes://{addr}"))
+        quote(if game.udp { "UDP" } else { "TCP" }),
+        quote(&virtua_url(addr, game))
+    )
+}
+
+fn virtua_url(addr: SocketAddr, game: &VirtuaGame) -> String {
+    format!(
+        "virtuanes://{addr}{}",
+        if game.udp { "?transport=udp" } else { "" }
     )
 }
 
@@ -191,13 +200,13 @@ pub fn page(config: &Config, view: &str, data: &Listing) -> String {
             .iter()
             .map(|(addr, g)| {
                 waiting_row(
-                    &format!("virtuanes://{addr}"),
+                    &virtua_url(*addr, g),
                     &decoded(&g.title),
                     &decoded(&g.nick),
                     &addr.to_string(),
                     &format!("{}/{}", g.players, g.limit),
                     "VirtuaNES-K",
-                    "TCP",
+                    if g.udp { "UDP" } else { "TCP" },
                 )
             })
             .collect();

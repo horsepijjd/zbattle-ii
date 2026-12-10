@@ -5,14 +5,14 @@ use std::io::{self, BufReader};
 use std::path::{Path, PathBuf};
 
 // Same platform trust policy as the ZLinker directory publisher.
-pub fn roots() -> io::Result<RootCertStore> {
+pub fn roots(ca_file: Option<&Path>) -> io::Result<RootCertStore> {
     let env_file = std::env::var_os("SSL_CERT_FILE").map(PathBuf::from);
-    let roots = match env_file.as_deref() {
+    let roots = match ca_file.or(env_file.as_deref()) {
         Some(path) => pem_roots(path),
         None => system_roots(),
     }?;
     if roots.is_empty() {
-        return Err(io::Error::other("no usable ACME trust roots"));
+        return Err(io::Error::other("no usable certificate trust roots"));
     }
     Ok(roots)
 }

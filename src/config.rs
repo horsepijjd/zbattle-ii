@@ -17,6 +17,8 @@ pub struct Config {
     pub tcp: bool,
     pub udp: bool,
     pub automatic: bool,
+    pub require_valid_zlinker_certificate: bool,
+    pub zlinker_ca_file: Option<PathBuf>,
     pub web_split_games: bool,
     pub netplay_host: String,
     pub netplay_port: u16,
@@ -32,6 +34,7 @@ pub struct Config {
 
 pub struct Https {
     pub port: u16,
+    pub virtuanes_tls_port: Option<u16>,
     pub source: CertificateSource,
 }
 
@@ -89,6 +92,15 @@ impl Config {
             tcp: flag(&mut obj, "tcp", true)?,
             udp: flag(&mut obj, "udp", true)?,
             automatic: flag(&mut obj, "automatic", true)?,
+            require_valid_zlinker_certificate: flag(
+                &mut obj,
+                "require_valid_zlinker_certificate",
+                false,
+            )?,
+            zlinker_ca_file: match obj.remove("zlinker_ca_file") {
+                None | Some(Value::Null) => None,
+                Some(value) => Some(folder.join(value.text()?)),
+            },
             web_split_games: flag(&mut obj, "web_split_games", false)?,
             netplay_host: string(&mut obj, "netplay_host", host)?,
             netplay_port: uint(&mut obj, "netplay_port", 7846)?,
@@ -227,6 +239,10 @@ fn labels(
 
 fn https(mut obj: Object, folder: &Path) -> io::Result<Https> {
     let port = required(&mut obj, "port")?.uint()?;
+    let virtuanes_tls_port = obj
+        .remove("virtuanes_tls_port")
+        .map(|value| value.uint())
+        .transpose()?;
     let source = if let Some(options) = obj.remove("acme") {
         CertificateSource::Acme(crate::acme::Options::parse(options.object()?, folder)?)
     } else {
@@ -236,7 +252,11 @@ fn https(mut obj: Object, folder: &Path) -> io::Result<Https> {
         }
     };
     finish(obj)?;
-    Ok(Https { port, source })
+    Ok(Https {
+        port,
+        virtuanes_tls_port,
+        source,
+    })
 }
 
 fn logging(mut obj: Object, folder: &Path) -> io::Result<LogConfig> {

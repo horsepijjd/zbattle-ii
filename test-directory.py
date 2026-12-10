@@ -249,7 +249,7 @@ def run(exe, directory_exe):
             for i in range(3):
                 s=stack.enter_context(socket.create_connection(("127.0.0.1",port),3))
                 s.sendall(b"ID\xde138n\x01FPLAYER"+str(i).encode()+b"\0\2>/CREATE GAME "+str(i).encode()+b"\0")
-                until(s,b"CREATED #")
+                until(s,b"\x38J\0")
         deadline=time.monotonic()+15
         while time.monotonic()<deadline:
             report=json.load(urlopen(url+"/api/v1",timeout=3))

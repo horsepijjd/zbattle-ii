@@ -13,7 +13,7 @@ On Windows, run `target/release/zbattle-ii.exe` with the same arguments. ZBattle
 
 Open the master address and netplay port in ZSNES. The enhanced browser supports double-click, Enter, **Connect**, **Waiting/Servers**, **Refresh** and **Close**. Stock clients use chat commands `SERVERS`, `WAITING`, `R` and `MORE`. Press Space then Enter for the next page on clients that suppress empty lines. `web`, `api`, `enhanced`, `classic`, `tcp`, `udp` and `automatic` independently enable each interface or registration mode.
 
-In VirtuaNES-K use the same host and native port in **Directory**. **List my game** advertises the host, and **Refresh** lists VirtuaNES games. ZSNES clients receive ZSNES games and servers. Set `zsnes=false` or `virtuanes=false` to turn off one platform's native directory and remove its entries from the web. Install the protocol handlers supplied with the respective emulators to open `zsnes://` and `virtuanes://` links from a browser.
+In VirtuaNES-K open **Waiting games…** and enter the directory host and native port. **List my game** advertises the host, and **Refresh** lists VirtuaNES games. ZSNES clients receive ZSNES games and servers. Set `zsnes=false` or `virtuanes=false` to turn off one platform's native directory and remove its entries from the web. Install the protocol handlers supplied with the respective emulators to open `zsnes://` and `virtuanes://` links from a browser.
 
 ## HTTPS
 
@@ -25,6 +25,12 @@ ZBattle II can serve HTTPS directly with Rustls and TLS 1.2 or 1.3. Merge these 
   "https": {"port": 443, "certificate": "fullchain.pem", "key": "privkey.pem"}
 }
 ```
+
+### VirtuaNES TLS listener
+
+Set `"virtuanes_tls_port": 7847` inside the `https` object to serve the VirtuaNES waiting-game protocol over TLS on `netplay_host`. This listener uses the same certificate and reloads as HTTPS, including ACME renewals. In a wolfSSL-enabled VirtuaNES-K build, enter `directory.example.org` and check **TLS directory** in **Waiting games…**. Include the port if it differs from 7847. The certificate must match the directory name and be trusted by the client.
+
+The TLS list includes the host's preferred encryption level, whether the host forces it, the public certificate fingerprint, and the game's TCP or UDP transport. VirtuaNES-K checks the fingerprint when joining. Publication verifies the advertised port over the game's transport. UDP links include `?transport=udp`. The native directory connection remains TCP for both game transports. Game traffic goes directly between players.
 
 ### Built-in ACME
 
@@ -73,4 +79,16 @@ For a fixed DNS name, pass a registry file as the positional argument. Generate 
 {"Friday SNES":{"host":"play.example.org","port":7845,"token_sha256":"64 lowercase hexadecimal characters"}}
 ```
 
+### Verify ZLinker netplay certificates
+
+ZBattle II can verify the certificate on the advertised ZLinker TCP netplay port. ZLinker uses the same certificate for TLS and DTLS. The directory performs a TLS 1.3 handshake and checks the certificate chain, dates, and DNS name or IP address. The ZSNES server and game records in the JSON API include a `certificate_verified` boolean. With the default permissive policy, servers can still be listed when they use plaintext or fail verification.
+
+Set `"require_valid_zlinker_certificate": true` in the ZBattle II JSON configuration to publish only verified ZLinker servers and their games. A failed verification rejects the heartbeat and removes any existing listing for that publisher. The policy applies to both automatic and registry registration and to web, API, and native ZSNES listings. Netplay clients still negotiate and verify their own connections. ZLinker controls whether it accepts plaintext connections through its `force` setting.
+
+For an automatically registered ZLinker server with a DNS certificate, set `master_hostname` in `zlinker.conf`. Its DNS records must include the observed publisher IP. ZBattle II connects to that IP for the probe and lists the verified name. With no `master_hostname`, the certificate must contain the observed IP in its subject alternative names. For a registered server, the registry's `host` supplies the verification name.
+
+The directory uses the Windows root store or the Linux system CA bundle by default. To trust a private CA, set `"zlinker_ca_file": "game-server-ca.pem"`. This PEM bundle is resolved relative to the JSON configuration. If it is omitted or null, `SSL_CERT_FILE` can supply a bundle before the directory tries the system roots. Restart the directory after changing the trust bundle.
+
 The regression drivers use Python and launch the Rust executable. Run `python -B test-directory.py --standalone` for automatic publication with a fixture publisher and native browsing. With the OpenSSL CLI installed, run `python -B test-https.py` for HTTPS and PEM reload, and `python -B test-acme.py` for issuance and renewal against a local test CA. Pass `--server PATH` to `test-https.py` or replace `--standalone` with `--server PATH` in `test-directory.py` to exercise the ZLinker release executable.
+
+Run `python -B test-https.py --server PATH --zlinker-certificates` to test the directory's verification of an actual ZLinker netplay listener in permissive and strict modes.

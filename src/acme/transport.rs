@@ -79,7 +79,7 @@ pub fn validate_url(url: &str) -> io::Result<()> {
 
 impl HttpsClient {
     pub fn new() -> io::Result<Self> {
-        let roots = super::trust::roots()?;
+        let roots = super::trust::roots(None)?;
         Ok(Self(Arc::new(
             ClientConfig::builder()
                 .with_root_certificates(roots)

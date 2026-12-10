@@ -67,7 +67,7 @@ def run(exe, server, screenshots, transport_filter, directory_exe):
         port=int(s.stdout.readline().split(b":")[-1].split()[0])
         obs=stack.enter_context(socket.create_connection(("127.0.0.1",port),3))
         obs.sendall(b"ID\xde138n\x01FOBSERVER\0")
-        gui.query(obs,b"OBSERVER",b"/CREATE TEST GAME",b"CREATED #0")
+        gui.query(obs,b"OBSERVER",b"/CREATE TEST GAME",b"\x38J\0")
         gui.wait(lambda:json.load(urlopen(url+"/api/v1/games")),"registration")
         def client(name,port,udp):
             path=work/name;path.mkdir();shutil.copyfile(str(exe),str(path/"client.exe"))
@@ -115,7 +115,7 @@ def run(exe, server, screenshots, transport_filter, directory_exe):
             if udp:gui.click(h,25,46)
             else:gui.send(h,0x100,13,0)
             def joined():
-                obs.sendall(b"\2OBSERVER>/GAMEINFO\0")
+                obs.sendall(b"\2OBSERVER>/GAMEINFO 1 U\0")
                 return b"MASTER"+tag.encode() in gui.query(obs,b"OBSERVER",b"/MYIP",b"YOUR IP")
             gui.wait(joined,"directory handoff")
             gui.wait(lambda:room(h),"directory join room controls")
@@ -200,13 +200,14 @@ def run(exe, server, screenshots, transport_filter, directory_exe):
                 for row in report.split(b"\0"):
                     if b"DIRECT"+tag.encode() in row:return int(row.split(b"#")[-1].split()[0])
             game=gui.wait(listed,"reachable direct room")
-            gui.query(obs,b"OBSERVER",b"/GAMEINFO "+str(game).encode(),
+            info=b"/GAMEINFO 1 #"+str(game).encode()+b" C"
+            gui.query(obs,b"OBSERVER",info,
                       b"CONNECTION P2P "+transport.upper().encode()+b" "+str(directport).encode())
             gui.type_line(g,"/J "+str(game))
             def gone():
                 gui.query(obs,b"OBSERVER",b"/MYIP",b"YOUR IP")
-                info=gui.query(obs,b"OBSERVER",b"/GAMEINFO "+str(game).encode(),b"\0")
-                return b"GAME NOT FOUND" in info or b"GAME NOT FOUND" in gui.query(obs,b"OBSERVER",b"/MYIP",b"YOUR IP")
+                reply=gui.query(obs,b"OBSERVER",info,b"\0")
+                return b"GAME NOT FOUND" in reply or b"GAME NOT FOUND" in gui.query(obs,b"OBSERVER",b"/MYIP",b"YOUR IP")
             gui.wait(gone,"both peers left the broker")
             gui.wait(lambda:room(h) and room(g),"direct netplay interfaces")
             gui.type_line(g,"DIRECT CHAT")

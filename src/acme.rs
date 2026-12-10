@@ -1,13 +1,13 @@
 pub(crate) mod crypto;
 mod transport;
-mod trust;
+pub(crate) mod trust;
 
 use crate::config;
 use crate::directory::Directory;
 use crate::http::ChallengeListener;
 use crate::json::{self, invalid, Object, Value};
-use ring::digest::{digest, SHA256};
-use ring::signature::EcdsaKeyPair;
+use aws_lc_rs::digest::{digest, SHA256};
+use aws_lc_rs::signature::EcdsaKeyPair;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};

@@ -112,6 +112,10 @@ impl TimedSocket {
             deadline: Instant::now() + timeout,
         })
     }
+
+    pub fn reset_deadline(&mut self, timeout: Duration) {
+        self.deadline = Instant::now() + timeout;
+    }
 }
 
 impl Read for TimedSocket {
@@ -149,6 +153,7 @@ struct Request {
     path: String,
     length: Option<usize>,
     stats: Option<String>,
+    tls_name: Option<String>,
 }
 
 fn request(input: &mut impl BufRead) -> io::Result<Request> {
@@ -171,6 +176,7 @@ fn request(input: &mut impl BufRead) -> io::Result<Request> {
         path: path.into(),
         length: None,
         stats: None,
+        tls_name: None,
     };
     let mut remaining = MAX_HEADERS;
     loop {
@@ -212,6 +218,12 @@ fn request(input: &mut impl BufRead) -> io::Result<Request> {
                 return Err(json::invalid("duplicate stats"));
             }
             req.stats = Some(std::str::from_utf8(value).map_err(io::Error::other)?.into());
+        }
+        if name.eq_ignore_ascii_case(b"X-ZLinker-TLS") {
+            if req.tls_name.is_some() || value.is_empty() || value.len() > 253 {
+                return Err(json::invalid("invalid ZLinker TLS name"));
+            }
+            req.tls_name = Some(std::str::from_utf8(value).map_err(io::Error::other)?.into());
         }
     }
     Ok(req)
@@ -298,7 +310,7 @@ fn route(
                 return empty(400);
             }
             empty(
-                match directory.heartbeat(peer, &bytes, req.stats.as_deref()) {
+                match directory.heartbeat(peer, &bytes, req.stats.as_deref(), req.tls_name.as_deref()) {
                     Ok(()) => 204,
                     Err(code) => code,
                 },

@@ -1,6 +1,6 @@
 # Deploy ZBattle II
 
-Use a release binary or build with Rust 1.85 or newer and a native C toolchain for the Rustls `ring` provider. The executable serves the directory and manages HTTPS certificates directly.
+Use a release binary or build with Rust 1.85 or newer and a native C toolchain for the AWS-LC provider. The executable serves the directory and manages HTTPS certificates directly.
 
 | Listener | Protocol | Default | Access |
 | --- | --- | --- | --- |

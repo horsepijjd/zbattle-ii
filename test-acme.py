@@ -57,14 +57,18 @@ class Fixture:
                  "-keyout", "tls.key", "-out", "tls.pem")
         self.run("req", "-x509", "-nodes", "-days", "180", "-newkey", "rsa:2048",
                  "-subj", "/CN=Local ACME Test CA", "-addext", "basicConstraints=critical,CA:TRUE",
+                 "-addext", "keyUsage=critical,keyCertSign,cRLSign",
+                 "-addext", "subjectKeyIdentifier=hash",
                  "-keyout", "ca.key", "-out", "ca.pem")
         (folder / "index.txt").touch()
         (folder / "serial").write_text("01\n")
         (folder / "ca.cnf").write_text(
             "[ca]\ndefault_ca=local\n[local]\ncertificate=ca.pem\nprivate_key=ca.key\n"
             "database=index.txt\nserial=serial\nnew_certs_dir=.\ndefault_md=sha256\n"
-            "policy=leaf\ncopy_extensions=copy\nunique_subject=no\n"
-            "[leaf]\ncommonName=supplied\n")
+            "policy=leaf\ncopy_extensions=copy\nunique_subject=no\nx509_extensions=server\n"
+            "[leaf]\ncommonName=supplied\n"
+            "[server]\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n"
+            "extendedKeyUsage=serverAuth\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid\n")
 
     def run(self, *args):
         result = subprocess.run([self.openssl, *args], cwd=self.folder, capture_output=True, timeout=10)

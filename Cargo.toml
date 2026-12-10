@@ -1,6 +1,6 @@
 [package]
 name = "zbattle-ii"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 rust-version = "1.85"
 license = "GPL-2.0-or-later"
@@ -10,8 +10,8 @@ publish = false
 files = ["LICENSE", "README.md", "DEPLOYMENT.md", "DIRECTORY.md", "RELEASE-NOTES.md", "config.example.json", "index.example.html"]
 
 [dependencies]
-ring = "0.17"
-rustls = { version = "0.23.19", default-features = false, features = ["ring", "std", "tls12"] }
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
+rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 subtle = "2.6"
 
 [target.'cfg(windows)'.dependencies]

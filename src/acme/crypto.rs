@@ -1,7 +1,7 @@
 use crate::json::invalid;
-use ring::digest::{digest, SHA256};
-use ring::rand::{SecureRandom, SystemRandom};
-use ring::signature::{
+use aws_lc_rs::digest::{digest, SHA256};
+use aws_lc_rs::rand::{SecureRandom, SystemRandom};
+use aws_lc_rs::signature::{
     EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_ASN1_SIGNING, ECDSA_P256_SHA256_FIXED_SIGNING,
 };
 use rustls::pki_types::{pem::PemObject, CertificateDer, ServerName};
@@ -17,7 +17,7 @@ pub fn key() -> io::Result<Vec<u8>> {
 }
 
 pub fn account(key: &[u8]) -> io::Result<EcdsaKeyPair> {
-    EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, key, &SystemRandom::new())
+    EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, key)
         .map_err(|_| invalid("invalid ACME account key"))
 }
 
@@ -42,7 +42,7 @@ pub fn sign(account: &EcdsaKeyPair, data: &[u8]) -> io::Result<String> {
 }
 
 pub fn csr(key: &[u8], domain: &str) -> io::Result<String> {
-    let key = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, key, &SystemRandom::new())
+    let key = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, key)
         .map_err(|_| invalid("invalid certificate key"))?;
     let cn = seq(&[oid(&[0x55, 4, 3]), der(0x0c, domain.as_bytes())]);
     let subject = seq(&[der(0x31, &cn)]);

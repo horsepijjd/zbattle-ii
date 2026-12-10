@@ -1,13 +1,13 @@
-use crate::config::{self, Config};
+use crate::{certificates, config::{self, Config}};
 use crate::json::invalid;
 use crate::logging::Logger;
-use ring::digest::{digest, SHA256};
+use aws_lc_rs::digest::{digest, SHA256};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use subtle::ConstantTimeEq;
 
@@ -75,6 +75,7 @@ pub struct Server {
     pub user_limit: Option<u16>,
     pub total_games: Option<u16>,
     pub waiting: usize,
+    pub certificate_verified: bool,
 }
 
 impl Server {
@@ -138,6 +139,10 @@ pub struct VirtuaGame {
     pub limit: u8,
     pub title: String,
     pub nick: String,
+    pub encryption: u8,
+    pub force_encryption: bool,
+    pub fingerprint: Option<String>,
+    pub udp: bool,
 }
 
 pub struct Listing {
@@ -150,6 +155,7 @@ pub struct Directory {
     pub config: Config,
     pub logger: Logger,
     registry: Vec<RegistryEntry>,
+    certificates: Option<Arc<rustls::ClientConfig>>,
     snapshots: Mutex<HashMap<Publisher, Snapshot>>,
     pub virtua: Mutex<BTreeMap<SocketAddr, VirtuaGame>>,
     pub probes: Slots,
@@ -159,10 +165,20 @@ pub struct Directory {
 impl Directory {
     pub fn new(config: Config, registry: Vec<RegistryEntry>) -> io::Result<Self> {
         let logger = Logger::new(&config.logging)?;
+        let certificates = match certificates::client(config.zlinker_ca_file.as_deref()) {
+            Ok(client) => Some(client),
+            Err(error)
+                if config.require_valid_zlinker_certificate || config.zlinker_ca_file.is_some() =>
+            {
+                return Err(io::Error::other(format!("ZLinker certificate trust: {error}")));
+            }
+            Err(_) => None,
+        };
         Ok(Self {
             config,
             logger,
             registry,
+            certificates,
             snapshots: Mutex::default(),
             virtua: Mutex::default(),
             probes: Slots::new(12),
@@ -211,11 +227,18 @@ impl Directory {
         result
     }
 
-    pub fn heartbeat(&self, peer: IpAddr, body: &[u8], stats: Option<&str>) -> Result<(), u16> {
+    pub fn heartbeat(
+        &self,
+        peer: IpAddr,
+        body: &[u8],
+        stats: Option<&str>,
+        tls_name: Option<&str>,
+    ) -> Result<(), u16> {
+        let peer = peer.to_canonical();
         let end = body.iter().position(|&b| b == b'\n').ok_or(400_u16)?;
         let token = &body[..end];
         let mut challenge = None;
-        let (publisher, host, port, name) = if token.starts_with(b"AUTO\t") {
+        let (publisher, mut host, port, name) = if token.starts_with(b"AUTO\t") {
             if !self.config.automatic {
                 return Err(403);
             }
@@ -273,8 +296,14 @@ impl Directory {
         } else {
             (None, None)
         };
+        let automatic = matches!(&publisher, Publisher::Automatic(_));
+        let should_verify = self.config.require_valid_zlinker_certificate || tls_name.is_some();
+        let _slot = if challenge.is_some() || should_verify {
+            Some(self.probes.acquire().ok_or(503_u16)?)
+        } else {
+            None
+        };
         if let Some((addr, nonce, key)) = challenge {
-            let _slot = self.probes.acquire().ok_or(503_u16)?;
             let verified = (|| {
                 let mut stream = probe(addr)?;
                 write!(stream, "ZB2?{nonce}\n")?;
@@ -286,6 +315,27 @@ impl Directory {
                 return Err(403);
             }
         }
+        let certificate_host = if automatic {
+            tls_name.filter(|&name| name != "-").unwrap_or(&host)
+        } else {
+            // A registry publisher cannot override its operator-assigned name.
+            &host
+        };
+        if !valid_host(certificate_host) {
+            return Err(400);
+        }
+        let certificate_verified = should_verify
+            && self.certificates.as_ref().is_some_and(|client| {
+                certificates::verify(client, certificate_host, port, automatic.then_some(peer))
+                    .is_ok()
+            });
+        if self.config.require_valid_zlinker_certificate && !certificate_verified {
+            self.snapshots.lock().unwrap().remove(&publisher);
+            return Err(403);
+        }
+        if certificate_verified && automatic {
+            host = certificate_host.to_owned();
+        }
         let server = Server {
             name,
             host,
@@ -294,6 +344,7 @@ impl Directory {
             user_limit,
             total_games,
             waiting: games.len(),
+            certificate_verified,
         };
         let mut snapshots = self.snapshots.lock().unwrap();
         snapshots.retain(|_, entry| entry.seen.elapsed() < TTL);
