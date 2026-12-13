@@ -1,6 +1,6 @@
 # ZBattle II
 
-ZBattle II is a shared directory for ZSNES servers and VirtuaNES-K games. The Rust executable serves the web listings, JSON API, and both native directory protocols. It supports direct HTTPS using Rustls, with automatic ACME issuance and renewal or external PEM certificates.
+ZBattle II is a shared directory for ZSNES servers, VirtuaNES-K games and FCEUXK games. The Rust executable serves the web listings, JSON API, and the native directory protocols of all three. It supports direct HTTPS using Rustls, with automatic ACME issuance and renewal or external PEM certificates.
 
 ```sh
 cargo build --release --locked

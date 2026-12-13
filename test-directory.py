@@ -63,22 +63,135 @@ def mixed_clients_keep_their_native_lists(start, folder, url, port):
             browser.sendall(b"\2>WAITING\0")
             rows = until(browser, b"\x38E\0")
             assert b"GAME 0" in rows and b"NES FIXTURE" not in rows
-        games = json.load(urlopen(url + "/api/v1/games", timeout=3))
-        assert {game["platform"] for game in games} == {"zsnes", "virtuanes"}
-        page = urlopen(url + "/games", timeout=3).read()
-        assert f'virtuanes://127.0.0.1:{game_port}'.encode() in page and b">Refresh</a>" in page
+        with ExitStack() as fceuxk:
+            fceuxk_rows = fceuxk_games_are_separate(fceuxk, port, game_port)
+            games = json.load(urlopen(url + "/api/v1/games", timeout=3))
+            assert {game["platform"] for game in games} == {"zsnes", "virtuanes", "fceuxk"}
+            listed = {game["port"]: game for game in games if game["platform"] == "fceuxk"}
+            assert len(listed) == 2, games
+            for fk_port, transport in fceuxk_rows:
+                game = listed[fk_port]
+                suffix = "?transport=udp" if transport == "udp" else ""
+                assert game["url"] == f"fceuxk://127.0.0.1:{fk_port}{suffix}", game
+                assert game["version"] == "FCEUXK 0.1" and game["encryption"] == "None", game
+                assert game["transport"] == transport.upper() and game["name"] == "FK FIXTURE", game
+            page = urlopen(url + "/games", timeout=3).read()
+            assert f'virtuanes://127.0.0.1:{game_port}'.encode() in page and b">Refresh</a>" in page
+            assert all(f'fceuxk://127.0.0.1:{fk_port}'.encode() in page for fk_port, _ in fceuxk_rows)
+            assert b"<td>FCEUXK 0.1<td>" in page
+            with socket.create_connection(("127.0.0.1", port), 3) as browser:
+                browser.sendall(b"ID\xde138n\x01F")
+                until(browser, b"\x38E\0")
+                browser.sendall(b"\2>WAITING\0")
+                assert b"FK FIXTURE" not in until(browser, b"\x38E\0")
 
-    for disabled in ("zsnes", "virtuanes"):
+    for disabled in ("zsnes", "virtuanes", "fceuxk"):
         config = folder / f"no-{disabled}.json"
         config.write_text(json.dumps({"netplay_port": 0, disabled: False}))
         server = start(["--port", "0", "--config", str(config)])
         server.stdout.readline()
         native = int(server.stdout.readline().split()[-1])
-        with socket.create_connection(("127.0.0.1", native), 3) as browser:
-            if disabled == "zsnes":
-                assert until_after_send(browser, b"LIST3\n", b"END\n") == b"END\n"
+        for verb, refused in ((b"LIST3\n", "virtuanes"), (b"FKLIST1\n", "fceuxk")):
+            with socket.create_connection(("127.0.0.1", native), 3) as browser:
+                reply = b"ERR\n" if disabled == refused else b"END\n"
+                assert until_after_send(browser, verb, reply) == reply, (disabled, verb)
+
+
+def fceuxk_host(game_port, transport="tcp", limit=4, encryption=0, force=0, fingerprint="-", version="0.1"):
+    return (f"FKHOST1\t{game_port}\t{limit}\t{transport}\t{encryption}\t{force}\t{fingerprint}\t{version}\t"
+            f"{b'FK FIXTURE'.hex()}\t{b'FK HOST'.hex()}\n").encode()
+
+
+def fceuxk_games_are_separate(stack, port, virtua_port):
+    """Lists an FCEUXK TCP and UDP game next to the VirtuaNES-K game and checks the native lists."""
+    def request(line, reply):
+        with socket.create_connection(("127.0.0.1", port), 3) as conn:
+            return until_after_send(conn, line, reply)
+
+    for refused in (fceuxk_host(9000, limit=5), fceuxk_host(9000, transport="sctp"), fceuxk_host(80),
+                    fceuxk_host(9000, encryption=1), fceuxk_host(9000, fingerprint="ab" * 32),
+                    fceuxk_host(9000, version="0.1 beta"), b"FKHOST1\t9000\t2\ttcp\n"):
+        assert request(refused, b"\n") == b"ERR\n", refused
+    assert request(b"FKHOST2\t9000\n", b"\n") == b"ERR_VERSION\n"
+    assert request(b"FKLIST2\n", b"\n") == b"ERR_VERSION\n"
+
+    # Each platform's host answers only its own port check.
+    for platform, answer in (("fceuxk", b"VNPROOF"), ("virtuanes", b"FKPROOF1")):
+        with socket.socket() as callback, socket.create_connection(("127.0.0.1", port), 3) as publisher:
+            callback.bind(("127.0.0.1", 0))
+            callback.listen()
+            callback.settimeout(3)
+            wrong_port = callback.getsockname()[1]
+            if platform == "fceuxk":
+                line = fceuxk_host(wrong_port)
             else:
-                assert until_after_send(browser, b"LIST3\n", b"ERR\n") == b"ERR\n"
+                line = b"HOST4\t%d\t2\t%s\t%s\n" % (wrong_port, b"WRONG".hex().encode(), b"HOST".hex().encode())
+            publisher.sendall(line)
+            proof = until(publisher, b"\n").split(b"\t")[1].strip()
+            conn, _ = callback.accept()
+            with conn:
+                assert until(conn, b"\n") == (b"FKPROBE1\n" if platform == "fceuxk" else b"VNPROBE\n")
+                conn.sendall(answer + b"\t" + proof + b"\n")
+            assert until(publisher, b"\n") == b"ERR_PORT\n", line
+
+    rows = []
+    listener = stack.enter_context(socket.socket())
+    listener.bind(("127.0.0.1", 0))
+    listener.listen()
+    listener.settimeout(3)
+    tcp_port = listener.getsockname()[1]
+    publisher = stack.enter_context(socket.create_connection(("127.0.0.1", port), 3))
+    publisher.sendall(fceuxk_host(tcp_port, limit=3))
+    verify = until(publisher, b"\n")
+    assert verify.startswith(b"VERIFY\t") and len(verify) == 40, verify
+    conn, _ = listener.accept()
+    with conn:
+        assert until(conn, b"\n") == b"FKPROBE1\n"
+        conn.sendall(verify.replace(b"VERIFY", b"FKPROOF1", 1))
+    assert until(publisher, b"\n") == b"OK\n"
+    publisher.sendall(b"COUNT\t2\n")
+    assert until(publisher, b"\n") == b"OK\n"
+    publisher.sendall(b"COUNT\t4\n")
+    assert until(publisher, b"\n") == b"ERR\n"
+    deadline = time.monotonic() + 3
+    while f"127.0.0.1:{tcp_port}\t".encode() in request(b"FKLIST1\n", b"END\n"):
+        assert time.monotonic() < deadline, "a refused COUNT kept the game listed"
+        time.sleep(.05)
+    publisher = stack.enter_context(socket.create_connection(("127.0.0.1", port), 3))
+    publisher.sendall(fceuxk_host(tcp_port, limit=3))
+    proof = until(publisher, b"\n").split(b"\t")[1].strip()
+    conn, _ = listener.accept()
+    with conn:
+        assert until(conn, b"\n") == b"FKPROBE1\n"
+        conn.sendall(b"FKPROOF1\t" + proof + b"\n")
+    assert until(publisher, b"\n") == b"OK\n"
+    rows.append((tcp_port, "tcp"))
+
+    game = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
+    game.bind(("127.0.0.1", 0))
+    game.settimeout(3)
+    udp_port = game.getsockname()[1]
+    publisher = stack.enter_context(socket.create_connection(("127.0.0.1", port), 3))
+    publisher.sendall(fceuxk_host(udp_port, transport="udp", limit=2))
+    verb, proof, cookie = until(publisher, b"\n").split()
+    assert verb == b"VERIFY" and len(proof) == len(cookie) == 32 and proof != cookie
+    probe, callback = game.recvfrom(64)
+    assert probe == b"FKPROBE1\t" + cookie + b"\n"
+    game.sendto(b"FKPROOF1\t" + proof + b"\n", callback)
+    assert until(publisher, b"\n") == b"OK\n"
+    rows.append((udp_port, "udp"))
+
+    title, nick = b"FK FIXTURE".hex(), b"FK HOST".hex()
+    expected = sorted([
+        f"GAME\t127.0.0.1:{tcp_port}\t1\t3\ttcp\t0\t0\t-\t0.1\t{title}\t{nick}",
+        f"GAME\t127.0.0.1:{udp_port}\t1\t2\tudp\t0\t0\t-\t0.1\t{title}\t{nick}",
+    ])
+    listing = request(b"FKLIST1\n", b"END\n").decode().splitlines()
+    assert listing == expected + ["END"], listing
+    for verb in (b"LIST2\n", b"LIST3\n", b"LISTUDP\n"):
+        listing = request(verb, b"END\n")
+        assert listing.count(b"GAME\t") == 1 and f"127.0.0.1:{virtua_port}\t".encode() in listing, (verb, listing)
+    return rows
 
 
 def until_after_send(sock, request, marker):
@@ -146,7 +259,7 @@ def web_views(start, directory):
         config = directory/"views.json"
         pages = {name: name in enabled for name in paths}
         config.write_text(json.dumps(dict(web_pages=dict(pages, default=default), classic=False,
-                                          enhanced=False, virtuanes=False)))
+                                          enhanced=False, virtuanes=False, fceuxk=False)))
         process = start(["--port", "0", "--config", str(config)])
         url = process.stdout.readline().decode().split()[-1]
         for path, view in [("/", default)]+[(path, name) for name, path in paths.items()]:

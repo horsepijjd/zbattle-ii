@@ -1,5 +1,5 @@
 use crate::config::Config;
-use crate::directory::{display_char, unhex, Game, Listing, Server, VirtuaGame};
+use crate::directory::{display_char, unhex, Game, HostedGame, Listing, Server};
 use crate::json::quote;
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -45,7 +45,7 @@ fn decoded(hex: &str) -> String {
         .collect()
 }
 
-fn virtua_json(addr: SocketAddr, game: &VirtuaGame) -> String {
+fn virtua_json(addr: SocketAddr, game: &HostedGame) -> String {
     format!(
         r#"{{"name":{},"server":{},"address":{},"host":{},"port":{},"platform":"virtuanes","players":{},"limit":{},"version":"VirtuaNES-K","transport":{},"url":{}}}"#,
         quote(&decoded(&game.title)),
@@ -60,11 +60,47 @@ fn virtua_json(addr: SocketAddr, game: &VirtuaGame) -> String {
     )
 }
 
-fn virtua_url(addr: SocketAddr, game: &VirtuaGame) -> String {
+fn virtua_url(addr: SocketAddr, game: &HostedGame) -> String {
     format!(
         "virtuanes://{addr}{}",
         if game.udp { "?transport=udp" } else { "" }
     )
+}
+
+fn fceuxk_json(addr: SocketAddr, game: &HostedGame) -> String {
+    format!(
+        r#"{{"name":{},"server":{},"address":{},"host":{},"port":{},"platform":"fceuxk","players":{},"limit":{},"version":{},"transport":{},"encryption":{},"url":{}}}"#,
+        quote(&decoded(&game.title)),
+        quote(&decoded(&game.nick)),
+        quote(&addr.to_string()),
+        quote(&addr.ip().to_string()),
+        addr.port(),
+        game.players,
+        game.limit,
+        quote(&fceuxk_version(game)),
+        quote(if game.udp { "UDP" } else { "TCP" }),
+        quote(encryption_name(game.encryption)),
+        quote(&fceuxk_url(addr, game))
+    )
+}
+
+fn fceuxk_url(addr: SocketAddr, game: &HostedGame) -> String {
+    format!(
+        "fceuxk://{addr}{}",
+        if game.udp { "?transport=udp" } else { "" }
+    )
+}
+
+fn fceuxk_version(game: &HostedGame) -> String {
+    format!("FCEUXK {}", game.version)
+}
+
+fn encryption_name(level: u8) -> &'static str {
+    match level {
+        1 => "Data",
+        2 => "All",
+        _ => "None",
+    }
 }
 
 fn game_json(s: &Server, g: &Game) -> String {
@@ -104,6 +140,7 @@ pub fn api(data: &Listing, path: &str) -> String {
             .iter()
             .map(|(s, g)| game_json(s, g))
             .chain(data.virtua.iter().map(|(addr, g)| virtua_json(*addr, g)))
+            .chain(data.fceuxk.iter().map(|(addr, g)| fceuxk_json(*addr, g)))
             .collect::<Vec<_>>()
             .join(",")
     };
@@ -210,6 +247,21 @@ pub fn page(config: &Config, view: &str, data: &Listing) -> String {
                 )
             })
             .collect();
+        let fceuxk: String = data
+            .fceuxk
+            .iter()
+            .map(|(addr, g)| {
+                waiting_row(
+                    &fceuxk_url(*addr, g),
+                    &decoded(&g.title),
+                    &decoded(&g.nick),
+                    &addr.to_string(),
+                    &format!("{}/{}", g.players, g.limit),
+                    &fceuxk_version(g),
+                    if g.udp { "UDP" } else { "TCP" },
+                )
+            })
+            .collect();
         let headings = [
             "game",
             "server",
@@ -235,11 +287,19 @@ pub fn page(config: &Config, view: &str, data: &Listing) -> String {
                     "empty_games",
                 ));
             }
+            if config.fceuxk {
+                listing.push_str(&table(
+                    "fceuxk_games_heading",
+                    &headings,
+                    fceuxk,
+                    "empty_games",
+                ));
+            }
         } else {
             listing.push_str(&table(
                 "games_heading",
                 &headings,
-                zsnes + &virtua,
+                zsnes + &virtua + &fceuxk,
                 "empty_games",
             ));
         }

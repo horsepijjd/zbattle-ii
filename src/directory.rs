@@ -134,7 +134,7 @@ enum Publisher {
 }
 
 #[derive(Clone)]
-pub struct VirtuaGame {
+pub struct HostedGame {
     pub players: u8,
     pub limit: u8,
     pub title: String,
@@ -143,12 +143,15 @@ pub struct VirtuaGame {
     pub force_encryption: bool,
     pub fingerprint: Option<String>,
     pub udp: bool,
+    /// The emulator version an FCEUXK host reports. Empty for VirtuaNES-K.
+    pub version: String,
 }
 
 pub struct Listing {
     pub servers: Vec<Server>,
     pub games: Vec<(Server, Game)>,
-    pub virtua: Vec<(SocketAddr, VirtuaGame)>,
+    pub virtua: Vec<(SocketAddr, HostedGame)>,
+    pub fceuxk: Vec<(SocketAddr, HostedGame)>,
 }
 
 pub struct Directory {
@@ -157,7 +160,8 @@ pub struct Directory {
     registry: Vec<RegistryEntry>,
     certificates: Option<Arc<rustls::ClientConfig>>,
     snapshots: Mutex<HashMap<Publisher, Snapshot>>,
-    pub virtua: Mutex<BTreeMap<SocketAddr, VirtuaGame>>,
+    pub virtua: Mutex<BTreeMap<SocketAddr, HostedGame>>,
+    pub fceuxk: Mutex<BTreeMap<SocketAddr, HostedGame>>,
     pub probes: Slots,
     pub challenge: Mutex<Option<(String, String)>>,
 }
@@ -181,18 +185,20 @@ impl Directory {
             certificates,
             snapshots: Mutex::default(),
             virtua: Mutex::default(),
+            fceuxk: Mutex::default(),
             probes: Slots::new(12),
             challenge: Mutex::default(),
         })
     }
 
-    pub fn listing(&self, include_virtua: bool) -> Listing {
+    pub fn listing(&self, include_hosted: bool) -> Listing {
         let mut snapshots = self.snapshots.lock().unwrap();
         snapshots.retain(|_, entry| entry.seen.elapsed() < TTL);
         let mut result = Listing {
             servers: Vec::new(),
             games: Vec::new(),
             virtua: Vec::new(),
+            fceuxk: Vec::new(),
         };
         let mut live: Vec<_> = snapshots.values().collect();
         live.sort_by_cached_key(|entry| {
@@ -214,15 +220,18 @@ impl Directory {
             );
         }
         drop(snapshots);
-        if include_virtua {
-            result.virtua.extend(
-                self.virtua
+        if include_hosted {
+            let open = |games: &Mutex<BTreeMap<SocketAddr, HostedGame>>| {
+                games
                     .lock()
                     .unwrap()
                     .iter()
                     .filter(|(_, game)| game.players < game.limit)
-                    .map(|(&addr, game)| (addr, game.clone())),
-            );
+                    .map(|(&addr, game)| (addr, game.clone()))
+                    .collect::<Vec<_>>()
+            };
+            result.virtua = open(&self.virtua);
+            result.fceuxk = open(&self.fceuxk);
         }
         result
     }

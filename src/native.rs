@@ -1,7 +1,7 @@
 use crate::directory::{Directory, Game, Server, Slots};
-use crate::{logging, virtuanes};
+use crate::{hosted, logging};
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::io::{self, BufReader, Read, Write};
+use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::sync::Arc;
 use std::thread;
@@ -296,14 +296,8 @@ fn connect(mut socket: TcpStream, directory: &Directory) -> io::Result<()> {
     socket.set_write_timeout(Some(Duration::from_secs(8)))?;
     let mut first = [0];
     socket.read_exact(&mut first)?;
-    if matches!(first[0], b'H' | b'L') {
-        if directory.config.virtuanes {
-            return virtuanes::handle(socket, first[0], peer.ip(), directory);
-        }
-        socket.set_read_timeout(Some(Duration::from_secs(5)))?;
-        let mut socket = BufReader::new(socket);
-        crate::http::line(&mut socket, 1536)?;
-        return socket.get_mut().write_all(b"ERR\n");
+    if matches!(first[0], b'H' | b'L' | b'F') {
+        return hosted::handle(socket, first[0], peer.ip(), directory);
     }
     if !directory.config.zsnes || !directory.config.tcp {
         return Ok(());

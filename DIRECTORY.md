@@ -7,13 +7,13 @@ cargo build --release --locked
 target/release/zbattle-ii --host 0.0.0.0 --port 8080 --config config.example.json
 ```
 
-On Windows, run `target/release/zbattle-ii.exe` with the same arguments. ZBattle II serves both the ZSNES directory and the VirtuaNES waiting-game protocol on native port 7846 by default. The directory executable runs without Python.
+On Windows, run `target/release/zbattle-ii.exe` with the same arguments. ZBattle II serves the ZSNES directory and the VirtuaNES-K and FCEUXK waiting-game protocols on native port 7846 by default. The directory executable runs without Python.
 
-`/servers` shows servers, `/games` shows waiting games, and `/` opens the configured default view. Each page has a **Refresh** link. `/api/v1` returns the `servers` and `games` arrays. `/api/v1/servers` and `/api/v1/games` return them individually. Game entries identify their `platform` as `zsnes` or `virtuanes`. ZSNES games include a server-local room ID. The web listing includes games with open seats and excludes started or password-protected ZSNES games. Set `web_split_games=true` to give each platform its own waiting-game table. Use [config.example.json](config.example.json) to customize the text. Set `"web_template": "index.example.html"` to try the [sample HTML template](index.example.html).
+`/servers` shows servers, `/games` shows waiting games, and `/` opens the configured default view. Each page has a **Refresh** link. `/api/v1` returns the `servers` and `games` arrays. `/api/v1/servers` and `/api/v1/games` return them individually. Game entries identify their `platform` as `zsnes`, `virtuanes` or `fceuxk`. ZSNES games include a server-local room ID. The web listing includes games with open seats and excludes started or password-protected ZSNES games. Set `web_split_games=true` to give each platform its own waiting-game table. Use [config.example.json](config.example.json) to customize the text. Set `"web_template": "index.example.html"` to try the [sample HTML template](index.example.html).
 
 Open the master address and netplay port in ZSNES. The enhanced browser supports double-click, Enter, **Connect**, **Waiting/Servers**, **Refresh** and **Close**. Stock clients use chat commands `SERVERS`, `WAITING`, `R` and `MORE`. Press Space then Enter for the next page on clients that suppress empty lines. `web`, `api`, `enhanced`, `classic`, `tcp`, `udp` and `automatic` independently enable each interface or registration mode.
 
-In VirtuaNES-K open **Waiting games…** and enter the directory host and native port. **List my game** advertises the host, and **Refresh** lists VirtuaNES games. ZSNES clients receive ZSNES games and servers. Set `zsnes=false` or `virtuanes=false` to turn off one platform's native directory and remove its entries from the web. Install the protocol handlers supplied with the respective emulators to open `zsnes://` and `virtuanes://` links from a browser.
+In VirtuaNES-K open **Waiting games…** and enter the directory host and native port. **List my game** advertises the host, and **Refresh** lists VirtuaNES games. In FCEUXK open **Netplay > Waiting Games...**, enter the same address, check **List my game** before hosting, and press **Refresh** to list FCEUXK games. The two emulators use separate verbs and port checks, so each one lists only its own games and a host of one cannot be listed as the other. ZSNES clients receive ZSNES games and servers. Set `zsnes=false`, `virtuanes=false` or `fceuxk=false` to turn off one platform's native directory and remove its entries from the web. Install the protocol handlers supplied with the respective emulators to open `zsnes://`, `virtuanes://` and `fceuxk://` links from a browser.
 
 ## HTTPS
 
@@ -26,11 +26,22 @@ ZBattle II can serve HTTPS directly with Rustls and TLS 1.2 or 1.3. Merge these 
 }
 ```
 
-### VirtuaNES TLS listener
+### VirtuaNES-K and FCEUXK TLS listener
 
-Set `"virtuanes_tls_port": 7847` inside the `https` object to serve the VirtuaNES waiting-game protocol over TLS on `netplay_host`. This listener uses the same certificate and reloads as HTTPS, including ACME renewals. In a wolfSSL-enabled VirtuaNES-K build, enter `directory.example.org` and check **TLS directory** in **Waiting games…**. Include the port if it differs from 7847. The certificate must match the directory name and be trusted by the client.
+Set `"virtuanes_tls_port": 7847` inside the `https` object to serve the VirtuaNES-K and FCEUXK waiting-game protocols over TLS on `netplay_host`. The listener runs while either platform is enabled. It uses the same certificate and reloads as HTTPS, including ACME renewals. In a wolfSSL-enabled VirtuaNES-K build or in FCEUXK, enter `directory.example.org` and check **TLS directory** in the waiting-games dialog. Include the port if it differs from 7847. The certificate must match the directory name and be trusted by the client.
 
-The TLS list includes the host's preferred encryption level, whether the host forces it, the public certificate fingerprint, and the game's TCP or UDP transport. VirtuaNES-K checks the fingerprint when joining. Publication verifies the advertised port over the game's transport. UDP links include `?transport=udp`. The native directory connection remains TCP for both game transports. Game traffic goes directly between players.
+The TLS list includes the host's preferred encryption level, whether the host forces it, the public certificate fingerprint, and the game's TCP or UDP transport. VirtuaNES-K and FCEUXK check the fingerprint when joining. Encrypted games are listed only over TLS, and the plain list omits fingerprints. Publication verifies the advertised port over the game's transport. UDP links include `?transport=udp`. The native directory connection remains TCP for both game transports. Game traffic goes directly between players.
+
+### FCEUXK protocol
+
+FCEUXK requests are tab-separated lines that start with `F`, so they share the native port and the TLS listener with VirtuaNES-K. Titles and nicknames are hexadecimal UTF-8, encryption is `0` (none), `1` (data) or `2` (all), and a missing fingerprint is `-`.
+
+| Request | Reply |
+| --- | --- |
+| `FKLIST1` | `GAME address players limit transport encryption force fingerprint version title nick` rows, then `END` |
+| `FKHOST1 port limit transport encryption force fingerprint version title nick` | `VERIFY proof` for TCP or `VERIFY proof cookie` for UDP, then `OK`, `ERR_PORT` or `ERR` |
+
+For the port check, the directory sends `FKPROBE1` on a TCP connection to the game port, or `FKPROBE1 cookie` in a UDP datagram, and the host answers `FKPROOF1 proof`. While listed, the host sends `PING` or `COUNT players` at least every 20 seconds and receives `OK`. Closing the connection removes the game. The port must be 1024 or higher and the limit 2 to 4 players. The version is 1 to 16 letters, digits or `._+-`. Encrypted games and fingerprints are accepted only over TLS. Other `FKHOST` and `FKLIST` versions receive `ERR_VERSION`.
 
 ### Built-in ACME
 
@@ -89,6 +100,6 @@ For an automatically registered ZLinker server with a DNS certificate, set `mast
 
 The directory uses the Windows root store or the Linux system CA bundle by default. To trust a private CA, set `"zlinker_ca_file": "game-server-ca.pem"`. This PEM bundle is resolved relative to the JSON configuration. If it is omitted or null, `SSL_CERT_FILE` can supply a bundle before the directory tries the system roots. Restart the directory after changing the trust bundle.
 
-The regression drivers use Python and launch the Rust executable. Run `python -B test-directory.py --standalone` for automatic publication with a fixture publisher and native browsing. With the OpenSSL CLI installed, run `python -B test-https.py` for HTTPS and PEM reload, and `python -B test-acme.py` for issuance and renewal against a local test CA. Pass `--server PATH` to `test-https.py` or replace `--standalone` with `--server PATH` in `test-directory.py` to exercise the ZLinker release executable.
+The regression drivers use Python and launch the Rust executable. Run `python -B test-directory.py --standalone` for automatic publication with a fixture publisher, native browsing, and separate VirtuaNES-K and FCEUXK listings. With the OpenSSL CLI installed, run `python -B test-https.py` for HTTPS, both TLS waiting-game protocols and PEM reload, and `python -B test-acme.py` for issuance and renewal against a local test CA. Pass `--server PATH` to `test-https.py` or replace `--standalone` with `--server PATH` in `test-directory.py` to exercise the ZLinker release executable.
 
 Run `python -B test-https.py --server PATH --zlinker-certificates` to test the directory's verification of an actual ZLinker netplay listener in permissive and strict modes.
