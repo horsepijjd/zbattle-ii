@@ -1,7 +1,7 @@
-//! Line protocol shared by the VirtuaNES-K and FCEUXK waiting-game directories.
+//! Line protocol shared by the VirtuaNES-K, FCEUXK and Snes9x++ waiting-game directories.
 //!
-//! Both platforms use the native TCP port and the TLS listener. The first byte of a request
-//! selects the platform: `H` and `L` start VirtuaNES-K verbs, `F` starts FCEUXK verbs.
+//! All platforms use the native TCP port and the TLS listener. The first byte of a request
+//! selects the platform: `H` and `L` start VirtuaNES-K verbs, `F` starts FCEUXK verbs, and S starts Snes9x++ verbs.
 
 use crate::directory::{probe, unhex, Directory, HostedGame, Slots};
 use crate::http::{line, TimedSocket, Tls};
@@ -112,7 +112,8 @@ fn command<S: Read + Write>(
     let config = &directory.config;
     match first {
         b'H' | b'L' if config.virtuanes => virtuanes::command(connection, &fields),
-        b'F' if config.fceuxk => fceuxk::command(connection, &fields),
+        b'F' if config.fceuxk => fceuxk::command(connection, &fields, false),
+        b'S' if config.snes9xpp => fceuxk::command(connection, &fields, true),
         _ => connection.reply(b"ERR\n"),
     }
 }

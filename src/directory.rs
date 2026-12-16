@@ -143,7 +143,7 @@ pub struct HostedGame {
     pub force_encryption: bool,
     pub fingerprint: Option<String>,
     pub udp: bool,
-    /// The emulator version an FCEUXK host reports. Empty for VirtuaNES-K.
+    /// The emulator version an FCEUXK or Snes9x++ host reports. Empty for VirtuaNES-K.
     pub version: String,
 }
 
@@ -152,6 +152,7 @@ pub struct Listing {
     pub games: Vec<(Server, Game)>,
     pub virtua: Vec<(SocketAddr, HostedGame)>,
     pub fceuxk: Vec<(SocketAddr, HostedGame)>,
+    pub snes9xpp: Vec<(SocketAddr, HostedGame)>,
 }
 
 pub struct Directory {
@@ -162,6 +163,7 @@ pub struct Directory {
     snapshots: Mutex<HashMap<Publisher, Snapshot>>,
     pub virtua: Mutex<BTreeMap<SocketAddr, HostedGame>>,
     pub fceuxk: Mutex<BTreeMap<SocketAddr, HostedGame>>,
+    pub snes9xpp: Mutex<BTreeMap<SocketAddr, HostedGame>>,
     pub probes: Slots,
     pub challenge: Mutex<Option<(String, String)>>,
 }
@@ -186,6 +188,7 @@ impl Directory {
             snapshots: Mutex::default(),
             virtua: Mutex::default(),
             fceuxk: Mutex::default(),
+            snes9xpp: Mutex::default(),
             probes: Slots::new(12),
             challenge: Mutex::default(),
         })
@@ -199,6 +202,7 @@ impl Directory {
             games: Vec::new(),
             virtua: Vec::new(),
             fceuxk: Vec::new(),
+            snes9xpp: Vec::new(),
         };
         let mut live: Vec<_> = snapshots.values().collect();
         live.sort_by_cached_key(|entry| {
@@ -232,6 +236,7 @@ impl Directory {
             };
             result.virtua = open(&self.virtua);
             result.fceuxk = open(&self.fceuxk);
+            result.snes9xpp = open(&self.snes9xpp);
         }
         result
     }

@@ -1,4 +1,4 @@
-"""Verify HTTPS, native VirtuaNES and FCEUXK TLS, certificate reload, and optional zlinker publication."""
+"""Verify HTTPS, native VirtuaNES, FCEUXK and Snes9x++ TLS, certificate reload, and optional zlinker publication."""
 
 import argparse
 from contextlib import contextmanager
@@ -92,8 +92,8 @@ def check_virtuanes_tls(port, native, context):
                 assert browse(b"FKLIST1\n", True) == b"END\n"
 
 
-def check_fceuxk_tls(port, native, context):
-    """FCEUXK listings over TLS carry encryption and fingerprints; the plain list hides both."""
+def check_hosted_tls(port, native, context, prefix):
+    """Hosted listings over TLS carry encryption and fingerprints; the plain list hides both."""
     def connect(secure):
         conn = socket.create_connection(("127.0.0.1", port if secure else native), 3)
         return context.wrap_socket(conn, server_hostname="localhost") if secure else conn
@@ -104,11 +104,11 @@ def check_fceuxk_tls(port, native, context):
             return reply.read()
 
     def host(game_port, transport, encryption, force, fingerprint):
-        return (f"FKHOST1\t{game_port}\t4\t{transport}\t{encryption}\t{force}\t{fingerprint}\t0.1\t"
+        return (f"{prefix.decode()}HOST1\t{game_port}\t4\t{transport}\t{encryption}\t{force}\t{fingerprint}\t0.1\t"
                 "47414d45\t4e49434b\n").encode()
 
     fingerprint = "89abcdef01234567" * 4
-    assert browse(b"FKLIST1\n", True) == b"END\n"
+    assert browse(prefix + b"LIST1\n", True) == b"END\n"
     assert browse(host(10000, "tcp", 1, 0, "-"), True) == b"ERR\n"
     assert browse(host(10000, "tcp", 3, 0, fingerprint), True) == b"ERR\n"
     assert browse(host(10000, "tcp", 2, 1, fingerprint), False) == b"ERR\n"
@@ -128,8 +128,8 @@ def check_fceuxk_tls(port, native, context):
             assert verify[0] == b"VERIFY" and len(verify) == 2
             callback, _ = listener.accept()
             with callback, callback.makefile("rb") as probe:
-                assert probe.readline() == b"FKPROBE1\n"
-                callback.sendall(b"FKPROOF1\t" + verify[1] + b"\n")
+                assert probe.readline() == prefix + b"PROBE1\n"
+                callback.sendall(prefix + b"PROOF1\t" + verify[1] + b"\n")
             assert tcp_reply.readline() == b"OK\n"
             tcp_host.sendall(b"COUNT\t3\n")
             assert tcp_reply.readline() == b"OK\n"
@@ -138,23 +138,23 @@ def check_fceuxk_tls(port, native, context):
             verb, proof, cookie = udp_reply.readline().split()
             assert verb == b"VERIFY"
             request, callback = game.recvfrom(64)
-            assert request == b"FKPROBE1\t" + cookie + b"\n"
-            game.sendto(b"FKPROOF1\t" + proof + b"\n", callback)
+            assert request == prefix + b"PROBE1\t" + cookie + b"\n"
+            game.sendto(prefix + b"PROOF1\t" + proof + b"\n", callback)
             assert udp_reply.readline() == b"OK\n"
 
             rows = sorted([
                 f"GAME\t127.0.0.1:{tcp_port}\t3\t4\ttcp\t2\t1\t{fingerprint}\t0.1\t47414d45\t4e49434b",
                 f"GAME\t127.0.0.1:{udp_port}\t1\t4\tudp\t0\t0\t{fingerprint}\t0.1\t47414d45\t4e49434b",
             ])
-            assert browse(b"FKLIST1\n", True).decode().splitlines() == rows + ["END"]
+            assert browse(prefix + b"LIST1\n", True).decode().splitlines() == rows + ["END"]
             plain = f"GAME\t127.0.0.1:{udp_port}\t1\t4\tudp\t0\t0\t-\t0.1\t47414d45\t4e49434b\nEND\n"
-            assert browse(b"FKLIST1\n", False) == plain.encode()
+            assert browse(prefix + b"LIST1\n", False) == plain.encode()
             for verb in (b"LIST5\n", b"LIST6\n", b"LIST7\n"):
                 assert browse(verb, True) == b"END\n", verb
             assert browse(b"LISTUDP\n", False) == b"END\n"
         deadline = time.monotonic() + 3
-        while browse(b"FKLIST1\n", True) != b"END\n":
-            assert time.monotonic() < deadline, "disconnected FCEUXK games stayed listed"
+        while browse(prefix + b"LIST1\n", True) != b"END\n":
+            assert time.monotonic() < deadline, "disconnected games stayed listed"
 
 
 @contextmanager
@@ -448,7 +448,8 @@ def run(openssl, exe, directory_exe):
                         assert "FCEUXK waiting games" in body
                         assert ">Refresh</a>" in body
                     check_virtuanes_tls(virtuanes_tls, native, context)
-                    check_fceuxk_tls(virtuanes_tls, native, context)
+                    for prefix in (b"FK", b"S9"):
+                        check_hosted_tls(virtuanes_tls, native, context, prefix)
                 if exe:
                     check_publication(exe.resolve(), folder, tls, token, context)
                 with socket.socket() as conn:
@@ -460,7 +461,7 @@ def run(openssl, exe, directory_exe):
                         assert reply.readline() == b"END\n"
             finally:
                 server.terminate()
-    print("Verified HTTPS, native VirtuaNES and FCEUXK TLS, certificate reload, disabled HTTP, and the shared native listener.")
+    print("Verified HTTPS, native VirtuaNES, FCEUXK and Snes9x++ TLS, certificate reload, disabled HTTP, and the shared native listener.")
 
 
 if __name__ == "__main__":

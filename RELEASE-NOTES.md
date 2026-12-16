@@ -1,4 +1,14 @@
-# ZBattle II v0.2.0
+# ZBattle II v0.3.0
+
+- Host a Snes9x++ waiting-game directory on the shared native and TLS ports. Separate registration, listing and TCP/UDP verification keep games isolated by emulator.
+- Show Snes9x++ players, transport, encryption and version on the web and in the JSON API. Open games through snes9xpp:// links. The TLS directory carries encrypted listings and certificate fingerprints.
+- Set `snes9xpp_games_heading` in `web_text` to customize the split table heading.
+
+## Upgrade
+
+Replace the executable and keep your configuration. Snes9x++ listings are enabled by default. Set `snes9xpp` to `false` if you want to disable them, including on installations that previously disabled every native listener.
+
+## Earlier release v0.2.0
 
 - List FCEUXK waiting games as a third platform. FCEUXK uses its own `FKHOST1` and `FKLIST1` verbs on the shared native port and TLS listener, and proves its game port with `FKPROBE1` and `FKPROOF1`. VirtuaNES-K and FCEUXK lists never contain each other's games, and a host cannot pass the other platform's port check. [FCEUXK protocol](DIRECTORY.md#fceuxk-protocol)
 - FCEUXK listings carry the player limit (2 to 4), the TCP or UDP transport, the host's encryption level, whether it is forced, the certificate fingerprint, and the FCEUXK version. Encrypted games and fingerprints are published and listed only over TLS.

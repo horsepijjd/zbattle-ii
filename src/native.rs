@@ -296,7 +296,7 @@ fn connect(mut socket: TcpStream, directory: &Directory) -> io::Result<()> {
     socket.set_write_timeout(Some(Duration::from_secs(8)))?;
     let mut first = [0];
     socket.read_exact(&mut first)?;
-    if matches!(first[0], b'H' | b'L' | b'F') {
+    if matches!(first[0], b'H' | b'L' | b'F' | b'S') {
         return hosted::handle(socket, first[0], peer.ip(), directory);
     }
     if !directory.config.zsnes || !directory.config.tcp {

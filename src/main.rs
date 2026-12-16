@@ -77,7 +77,7 @@ fn run() -> io::Result<()> {
         .transpose()?;
     let zsnes = cfg.zsnes && (cfg.classic || cfg.enhanced);
     let native_host = cfg.netplay_host.as_str();
-    let hosted = cfg.virtuanes || cfg.fceuxk;
+    let hosted = cfg.virtuanes || cfg.fceuxk || cfg.snes9xpp;
     let native_tcp = hosted || (zsnes && cfg.tcp);
     let (udp, tcp) = bind_native(native_host, cfg.netplay_port, zsnes && cfg.udp, native_tcp)?;
     let virtuanes_tls = cfg

@@ -1,3 +1,4 @@
+//! Snes9x++ replaces FK with S9 in every verb and has a separate registry.
 //! FCEUXK waiting-game directory: verbs `FKHOST1` and `FKLIST1` on the native and TLS listeners.
 //!
 //! ```text
@@ -16,6 +17,11 @@ use std::fmt::Write as _;
 use std::io::{self, Read, Write};
 use std::net::SocketAddr;
 
+const SNES_PROBE: Probe = Probe {
+    request: "S9PROBE1",
+    proof: "S9PROOF1",
+};
+
 const PROBE: Probe = Probe {
     request: "FKPROBE1",
     proof: "FKPROOF1",
@@ -31,13 +37,22 @@ fn valid_version(version: &[u8]) -> bool {
 pub fn command<S: Read + Write>(
     mut connection: Connection<'_, S>,
     fields: &[&[u8]],
+    snes: bool,
 ) -> io::Result<()> {
     let secure = connection.secure;
     let directory = connection.directory;
-    match fields {
-        [b"FKLIST1"] => {
+    let (games, probe, prefix) = if snes {
+        (&directory.snes9xpp, &SNES_PROBE, b"S9")
+    } else {
+        (&directory.fceuxk, &PROBE, b"FK")
+    };
+    let Some(verb) = fields.first().and_then(|field| field.strip_prefix(prefix)) else {
+        return connection.reply(b"ERR\n");
+    };
+    match (verb, &fields[1..]) {
+        (b"LIST1", []) => {
             let mut rows = String::new();
-            for (address, game) in ordered(&directory.fceuxk) {
+            for (address, game) in ordered(games) {
                 // A plain connection cannot vouch for a certificate fingerprint.
                 if game.encryption != 0 && !secure {
                     continue;
@@ -61,8 +76,10 @@ pub fn command<S: Read + Write>(
             rows.push_str("END\n");
             connection.reply(rows.as_bytes())
         }
-        [b"FKHOST1", port, limit, transport, encryption, force, fingerprint, version, title, nick] =>
-        {
+        (
+            b"HOST1",
+            [port, limit, transport, encryption, force, fingerprint, version, title, nick],
+        ) => {
             let port = std::str::from_utf8(port).ok().and_then(parse_number::<u16>);
             let Some(port) = port.filter(|&n| n >= 1024).filter(|_| fields[1].len() <= 5) else {
                 return connection.reply(b"ERR\n");
@@ -104,11 +121,11 @@ pub fn command<S: Read + Write>(
                 version: String::from_utf8(version.to_vec()).unwrap(),
             };
             let address = SocketAddr::new(connection.host, port);
-            register(connection, address, game, &directory.fceuxk, &PROBE)
+            register(connection, address, game, games, probe)
         }
-        [verb, ..]
-            if (verb.starts_with(b"FKHOST") || verb.starts_with(b"FKLIST"))
-                && !matches!(*verb, b"FKHOST1" | b"FKLIST1") =>
+        (verb, _)
+            if (verb.starts_with(b"HOST") || verb.starts_with(b"LIST"))
+                && !matches!(verb, b"HOST1" | b"LIST1") =>
         {
             connection.reply(b"ERR_VERSION\n")
         }

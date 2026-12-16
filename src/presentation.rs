@@ -67,9 +67,9 @@ fn virtua_url(addr: SocketAddr, game: &HostedGame) -> String {
     )
 }
 
-fn fceuxk_json(addr: SocketAddr, game: &HostedGame) -> String {
+fn hosted_json(platform: &str, name: &str, addr: SocketAddr, game: &HostedGame) -> String {
     format!(
-        r#"{{"name":{},"server":{},"address":{},"host":{},"port":{},"platform":"fceuxk","players":{},"limit":{},"version":{},"transport":{},"encryption":{},"url":{}}}"#,
+        r#"{{"name":{},"server":{},"address":{},"host":{},"port":{},"platform":"{platform}","players":{},"limit":{},"version":{},"transport":{},"encryption":{},"url":{}}}"#,
         quote(&decoded(&game.title)),
         quote(&decoded(&game.nick)),
         quote(&addr.to_string()),
@@ -77,22 +77,22 @@ fn fceuxk_json(addr: SocketAddr, game: &HostedGame) -> String {
         addr.port(),
         game.players,
         game.limit,
-        quote(&fceuxk_version(game)),
+        quote(&hosted_version(name, game)),
         quote(if game.udp { "UDP" } else { "TCP" }),
         quote(encryption_name(game.encryption)),
-        quote(&fceuxk_url(addr, game))
+        quote(&hosted_url(platform, addr, game))
     )
 }
 
-fn fceuxk_url(addr: SocketAddr, game: &HostedGame) -> String {
+fn hosted_url(platform: &str, addr: SocketAddr, game: &HostedGame) -> String {
     format!(
-        "fceuxk://{addr}{}",
+        "{platform}://{addr}{}",
         if game.udp { "?transport=udp" } else { "" }
     )
 }
 
-fn fceuxk_version(game: &HostedGame) -> String {
-    format!("FCEUXK {}", game.version)
+fn hosted_version(name: &str, game: &HostedGame) -> String {
+    format!("{name} {}", game.version)
 }
 
 fn encryption_name(level: u8) -> &'static str {
@@ -140,7 +140,16 @@ pub fn api(data: &Listing, path: &str) -> String {
             .iter()
             .map(|(s, g)| game_json(s, g))
             .chain(data.virtua.iter().map(|(addr, g)| virtua_json(*addr, g)))
-            .chain(data.fceuxk.iter().map(|(addr, g)| fceuxk_json(*addr, g)))
+            .chain(
+                data.fceuxk
+                    .iter()
+                    .map(|(addr, g)| hosted_json("fceuxk", "FCEUXK", *addr, g)),
+            )
+            .chain(
+                data.snes9xpp
+                    .iter()
+                    .map(|(addr, g)| hosted_json("snes9xpp", "Snes9x++", *addr, g)),
+            )
             .collect::<Vec<_>>()
             .join(",")
     };
@@ -247,21 +256,24 @@ pub fn page(config: &Config, view: &str, data: &Listing) -> String {
                 )
             })
             .collect();
-        let fceuxk: String = data
-            .fceuxk
-            .iter()
-            .map(|(addr, g)| {
-                waiting_row(
-                    &fceuxk_url(*addr, g),
-                    &decoded(&g.title),
-                    &decoded(&g.nick),
-                    &addr.to_string(),
-                    &format!("{}/{}", g.players, g.limit),
-                    &fceuxk_version(g),
-                    if g.udp { "UDP" } else { "TCP" },
-                )
-            })
-            .collect();
+        let rows = |platform: &str, name: &str, games: &[(SocketAddr, HostedGame)]| -> String {
+            games
+                .iter()
+                .map(|(addr, g)| {
+                    waiting_row(
+                        &hosted_url(platform, *addr, g),
+                        &decoded(&g.title),
+                        &decoded(&g.nick),
+                        &addr.to_string(),
+                        &format!("{}/{}", g.players, g.limit),
+                        &hosted_version(name, g),
+                        if g.udp { "UDP" } else { "TCP" },
+                    )
+                })
+                .collect()
+        };
+        let fceuxk = rows("fceuxk", "FCEUXK", &data.fceuxk);
+        let snes9xpp = rows("snes9xpp", "Snes9x++", &data.snes9xpp);
         let headings = [
             "game",
             "server",
@@ -295,11 +307,19 @@ pub fn page(config: &Config, view: &str, data: &Listing) -> String {
                     "empty_games",
                 ));
             }
+            if config.snes9xpp {
+                listing.push_str(&table(
+                    "snes9xpp_games_heading",
+                    &headings,
+                    snes9xpp,
+                    "empty_games",
+                ));
+            }
         } else {
             listing.push_str(&table(
                 "games_heading",
                 &headings,
-                zsnes + &virtua + &fceuxk,
+                zsnes + &virtua + &fceuxk + &snes9xpp,
                 "empty_games",
             ));
         }

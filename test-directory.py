@@ -69,6 +69,27 @@ def mixed_clients_keep_their_native_lists(start, folder, url, port):
             assert {game["platform"] for game in games} == {"zsnes", "virtuanes", "fceuxk"}
             listed = {game["port"]: game for game in games if game["platform"] == "fceuxk"}
             assert len(listed) == 2, games
+            udp = fceuxk.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
+            udp.bind(("127.0.0.1", 0))
+            udp.settimeout(3)
+            snes_port = udp.getsockname()[1]
+            publisher = fceuxk.enter_context(socket.create_connection(("127.0.0.1", port), 3))
+            publisher.sendall(fceuxk_host(snes_port, "udp", version="0.3").replace(b"FKHOST1", b"S9HOST1"))
+            verb, proof, cookie = until(publisher, b"\n").split()
+            assert verb == b"VERIFY"
+            probe, addr = udp.recvfrom(64)
+            assert probe == b"S9PROBE1\t" + cookie + b"\n"
+            udp.sendto(b"S9PROOF1\t" + proof + b"\n", addr)
+            assert until(publisher, b"\n") == b"OK\n"
+            for word, count in ((b"S9LIST1", 1), (b"FKLIST1", 2)):
+                with socket.create_connection(("127.0.0.1", port), 3) as browser:
+                    rows = until_after_send(browser, word + b"\n", b"END\n")
+                    assert rows.count(b"GAME\t") == count
+                    assert (b"\t0.3\t" in rows) == (word == b"S9LIST1")
+            snes, = [g for g in json.load(urlopen(url + "/api/v1/games", timeout=3)) if g["platform"] == "snes9xpp"]
+            assert snes["version"] == "Snes9x++ 0.3"
+            assert snes["url"] == f"snes9xpp://127.0.0.1:{snes_port}?transport=udp"
+            assert snes["url"].encode() in urlopen(url + "/games", timeout=3).read()
             for fk_port, transport in fceuxk_rows:
                 game = listed[fk_port]
                 suffix = "?transport=udp" if transport == "udp" else ""
@@ -85,13 +106,13 @@ def mixed_clients_keep_their_native_lists(start, folder, url, port):
                 browser.sendall(b"\2>WAITING\0")
                 assert b"FK FIXTURE" not in until(browser, b"\x38E\0")
 
-    for disabled in ("zsnes", "virtuanes", "fceuxk"):
+    for disabled in ("zsnes", "virtuanes", "fceuxk", "snes9xpp"):
         config = folder / f"no-{disabled}.json"
         config.write_text(json.dumps({"netplay_port": 0, disabled: False}))
         server = start(["--port", "0", "--config", str(config)])
         server.stdout.readline()
         native = int(server.stdout.readline().split()[-1])
-        for verb, refused in ((b"LIST3\n", "virtuanes"), (b"FKLIST1\n", "fceuxk")):
+        for verb, refused in ((b"LIST3\n", "virtuanes"), (b"FKLIST1\n", "fceuxk"), (b"S9LIST1\n", "snes9xpp")):
             with socket.create_connection(("127.0.0.1", native), 3) as browser:
                 reply = b"ERR\n" if disabled == refused else b"END\n"
                 assert until_after_send(browser, verb, reply) == reply, (disabled, verb)
@@ -259,7 +280,7 @@ def web_views(start, directory):
         config = directory/"views.json"
         pages = {name: name in enabled for name in paths}
         config.write_text(json.dumps(dict(web_pages=dict(pages, default=default), classic=False,
-                                          enhanced=False, virtuanes=False, fceuxk=False)))
+                                          enhanced=False, virtuanes=False, fceuxk=False, snes9xpp=False)))
         process = start(["--port", "0", "--config", str(config)])
         url = process.stdout.readline().decode().split()[-1]
         for path, view in [("/", default)]+[(path, name) for name, path in paths.items()]:
